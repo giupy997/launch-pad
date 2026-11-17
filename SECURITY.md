@@ -247,6 +247,19 @@ no trade points on a coin to its own creator or fee recipient, the creator's gra
 bonus proportional to distinct buyers' volume, an invitee's bonus after a minimum of
 trades, and for the Sprint only coins created a day earlier by another wallet.
 
+### Assistant and editor configuration in the repository (2026-11-17)
+
+A `.claude/settings.json` with a hook, a `.mcp.json`, an editor's task file: each runs a
+command on every developer's machine the next time the repository is opened, and in
+November 2026 crypto teams were backdoored with one such edit to a repository they trusted.
+This repository keeps one such file, `.claude/launch.json`, which names the dev server
+(`npm run dev` in `web/`, port 3000) and nothing else, and no other, in the working tree or
+on the server. From 2026-11-17 CI's first job (`.github/scripts/check-agent-config.sh`)
+fails on any other such file, on a git hook kept in the tree, and on a `launch.json` that
+says anything more, so that an addition is a reviewed change and never a surprise. The one
+account that can push has two-factor authentication with an app since 2026-11-17. A change
+under `.claude/` is read as a change to the CI, by the owner and by the assistant alike.
+
 ## Dependency policy (`web/`)
 
 - `npm ci --ignore-scripts` everywhere: the lock is installed as it is and no

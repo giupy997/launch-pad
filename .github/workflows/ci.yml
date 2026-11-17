@@ -6,7 +6,10 @@
 # dependencies' advisories, types, lint, the unit tests, the production
 # build, each as a script of package.json: npx with a missing binary would
 # fetch the latest from the registry, a script resolves the installed one or
-# fails). Every action is pinned to a commit, the token can only read.
+# fails), and first that no file an assistant or an editor runs on start
+# (.claude/settings.json, .mcp.json, an editor's tasks) has been added: those
+# are code on every developer's machine (.github/scripts/check-agent-config.sh).
+# Every action is pinned to a commit, the token can only read.
 name: CI
 
 on:
@@ -23,6 +26,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  config:
+    name: config (no assistant or editor file runs on start)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # the files a coding assistant or an editor reads on start are code that runs on every
+      # developer's machine: only .claude/launch.json, which names the dev server, is expected
+      - run: bash .github/scripts/check-agent-config.sh
+
   contracts:
     name: contracts (forge fmt, forge test)
     runs-on: ubuntu-latest
