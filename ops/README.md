@@ -61,7 +61,11 @@ Content-Security-Policy all read it) and named in the contracts' scripts,
 infrastructure upgrade of 2026-11-10 retired the Caldera endpoints for
 Zeeve's, `rpc.testnet.liteforge.zeeve.net`, switched that evening with every
 check passed), the script checks the new endpoint and writes it in all of
-them:
+them (a wallet that added the network before the move keeps the old endpoint
+in its own settings and its transactions fail with "Failed to fetch": the site
+tries the wallet's node against the chain's head and, when it does not answer
+or lags thousands of blocks, shows a notice with a button that asks the
+wallet to take the new one, `web/components/WalletRpcNotice.tsx`):
 
 ```bash
 node ops/liteforge-endpoint.mjs snapshot                         # before the move: the chain as the current endpoint shows it

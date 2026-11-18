@@ -222,6 +222,12 @@ contracts ran before Base, and what the project was before the contracts:
   - `/bridge`: "Get cbLTC" on Base (where cbLTC comes from, both balances;
     the buy box swaps ETH for it), the faucet and bridge notes on Liteforge
   - `/profile`: connected wallet holdings and created tokens
+  - a notice under the header when the connected wallet is on Liteforge and
+    its own node does not answer or lags the chain by thousands of blocks (a
+    wallet that added the network before the endpoint move of 2026-11-10 still
+    sends through the retired one, and its transactions fail with "Failed to
+    fetch"): a button asks the wallet to take the new RPC, the URL is there to
+    paste (`components/WalletRpcNotice.tsx`)
 
 ## Curve parameters
 
