@@ -6,7 +6,7 @@
 
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, truncateSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import type { PadEvent } from "./decode.ts";
+import type { PadEvent, PoolRef } from "./decode.ts";
 import type { Referral } from "./rules.ts";
 
 type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
@@ -43,6 +43,8 @@ export type Meta = {
   /** the newest block whose coin transfers are in the events (absent: none read yet, the
    *  backfill starts at the deploy block on the next pass) */
   transfersLast?: bigint;
+  /** the newest block whose pool swaps are in the events (the Sprint's; absent: none read yet) */
+  swapsLast?: bigint;
 };
 
 export class Store {
@@ -50,6 +52,7 @@ export class Store {
   private readonly eventsPath: string;
   private readonly referralsPath: string;
   private readonly metaPath: string;
+  private readonly poolsPath: string;
 
   constructor(dir: string) {
     this.dir = dir;
@@ -57,6 +60,20 @@ export class Store {
     this.eventsPath = join(dir, "events.jsonl");
     this.referralsPath = join(dir, "referrals.jsonl");
     this.metaPath = join(dir, "meta.json");
+    this.poolsPath = join(dir, "pools.json");
+  }
+
+  /** the pools of graduated coins as the chain named them: asked once, kept here */
+  loadPools(): PoolRef[] {
+    if (!existsSync(this.poolsPath)) return [];
+    try {
+      return JSON.parse(readFileSync(this.poolsPath, "utf8")) as PoolRef[];
+    } catch {
+      return []; // asked of the chain again
+    }
+  }
+  savePools(pools: PoolRef[]) {
+    this.writeWhole(this.poolsPath, JSON.stringify(pools));
   }
 
   private readLines<T>(path: string): T[] {
@@ -121,14 +138,17 @@ export class Store {
   }
   /** written whole, flushed, and renamed into place: a crash leaves the old file, never half a new one */
   writeMeta(meta: Meta) {
-    const tmp = `${this.metaPath}.tmp`;
+    this.writeWhole(this.metaPath, JSON.stringify(pack(meta)));
+  }
+  private writeWhole(path: string, text: string) {
+    const tmp = `${path}.tmp`;
     const fd = openSync(tmp, "w");
     try {
-      writeSync(fd, JSON.stringify(pack(meta)));
+      writeSync(fd, text);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
-    renameSync(tmp, this.metaPath);
+    renameSync(tmp, path);
   }
 }

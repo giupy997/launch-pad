@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAppChain } from "@/lib/hooks";
 import { pointsChainById, type PointsChain } from "./chains.ts";
 import { milliToPoints, tradeMilli } from "./rules.ts";
-import type { LeaderboardResponse, SeasonView, WalletView } from "./types.ts";
+import type { LeaderboardResponse, SeasonView, SprintView, SprintWalletView, WalletView } from "./types.ts";
 
 /** the chain scoring points for the one selected, if any (Base scores none) */
 export function usePointsChain(): PointsChain | null {
@@ -58,6 +58,27 @@ export function useWalletPoints(chainKey: string | null, address: string | undef
     refetchInterval: 30_000,
     retry: 1,
     queryFn: () => get<WalletView>(`${chainKey}/wallet/${address}`),
+  });
+}
+
+/** the sprint's board; an error with status 404 on a chain without one (or a service that predates it) */
+export function useSprint(chainKey: string | null) {
+  return useQuery({
+    queryKey: ["points-sprint", chainKey],
+    enabled: !!chainKey,
+    refetchInterval: 30_000,
+    retry: 0,
+    queryFn: () => get<SprintView>(`${chainKey}/sprint`),
+  });
+}
+
+export function useSprintWallet(chainKey: string | null, address: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ["points-sprint-wallet", chainKey, address?.toLowerCase()],
+    enabled: !!chainKey && !!address && enabled,
+    refetchInterval: 30_000,
+    retry: 0,
+    queryFn: () => get<SprintWalletView>(`${chainKey}/sprint/${address}`),
   });
 }
 

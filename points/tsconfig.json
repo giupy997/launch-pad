@@ -6,6 +6,6 @@
     "typeRoots": ["../web/node_modules/@types"],
     "types": ["node"]
   },
-  "include": ["service.ts", "service.test.ts"],
+  "include": ["service.ts", "service.test.ts", "sprint-winners.ts"],
   "exclude": []
 }

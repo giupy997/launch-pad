@@ -82,6 +82,80 @@ site say so. Tuning is safe because points are never stored as the source of
 truth: they are recomputed from the indexed trades, coins and referrals, so a
 rule change replays the season deterministically.
 
+## The Sprint
+
+A sprint is a week with a board of its own, beside the season and without
+touching it: everyone starts from zero at a start block, only what happens
+up to the end block counts, and the season's ledger is as it was. The first
+is the **Notus Sprint** on Liteforge, 500 dollars in NOTUS: from block
+76,194,000 (about 2026-11-29 18:00 UTC) to block 78,613,199 (about
+2026-12-06 18:27 UTC). The rules are code, `web/lib/points/sprint.ts`, and
+the same facts the season reads.
+
+Why not the season's board: by 2026-11-13 its first place stood at 19,687
+points, 18,000 of them from the 2,000 a creator gets for a graduation, and a
+graduation of one's own coin cost 0.58 zkLTC. Measured that day: the board
+could be topped with 1.76 zkLTC, and a wallet washing its own coin paid 0.2%
+of the volume, the treasury's share, the rest coming back to it as the coin's
+creator (`SECURITY.md`, the 2026-11-13 review). A prize on that board would
+have gone to whoever scripted it. The Sprint's rules close those roads:
+
+| Rule | Figure | Why |
+|---|---|---|
+| Trading | 20 points per zkLTC, buy or sell, on a coin's curve or in its pool | the season's base rate; the pools count here, or graduated coins would be out of the event |
+| The daily cap | the first 3 zkLTC a wallet trades a day: 60 points a day, 420 in the week | testnet zkLTC is scarce: a wallet on faucet money reaches the same maximum as one with a hundred, and what wins is coming back each day |
+| First buyers | among the first 25 buyers of a coin, its creator aside: double on that coin, inside the same 60 a day | finding a coin early is worth half the volume, never more points |
+| A graduation | 100 points to the creator of a coin that graduates in the window, once per wallet | a fifth of the week's trading, not ninety times it, and once |
+| One's own coins | trades on a coin the wallet created, or whose creator fees it receives, do not count | points come from other people's coins |
+| Referrals | none | a second wallet of one's own would pay itself |
+
+A day is 345,600 blocks, what the season's 0.25 s a block makes of a day;
+the chain made them in 24.07 hours the week before (0.2507 s a block over
+2,419,200 blocks, measured 2026-11-27). The window is announced as block
+numbers, because a block is what the contract and the indexer agree on; the
+hours are estimates and the page says so.
+
+**The ranking** is by points. With a cap, ties are the rule and not the
+exception (a wallet that trades its 3 zkLTC every day ends at 420, with a
+graduation 520), so the order among equals is part of the rules: more days
+with the full 3 zkLTC traded, then more different coins traded, then whoever
+earned their last point first. Coming back every day and trading across the
+pad beats being quick on the last day.
+
+**The prizes.** The first five of the board: 100, 60, 40, 30 and 20 dollars.
+Five more wallets are drawn, 50 dollars each, among those that hold a ticket
+and are not among the five: a ticket takes 5 zkLTC of counted volume,
+activity on 4 of the 7 days and 3 different coins, one ticket a wallet. The
+draw is decided by the hash of block 78,614,199, a thousand blocks after the
+end, which does not exist while anyone can still trade: the ticket holders
+in the order of their addresses, and for each prize the hash of (the block's
+hash, the prize's number) names one of those still in (`drawWinners`).
+`node points/sprint-winners.ts` reads the final board from the service and
+the hash from the chain and prints the ten wallets; anyone with the board
+(`/points/liteforge/sprint?full=1`) and the hash gets the same ten. Paid by
+hand in NOTUS on Base, at the closing day's price, to the same addresses,
+from the team wallet.
+
+**The pools.** The season scores the pad's curve, whose events name the
+trader. A pool's `Swap` does not: on a buy its recipient is the buyer (the
+router sends the coins straight to them), on a sell it is the router, which
+unwraps the zkLTC on its way to the seller. So the indexer reads, over the
+sprint's window alone, the pairs' `Swap` logs and the coins' `Transfer` logs
+in one filter: a sell is the trade of whoever sent the coins into the pair
+in the same transaction, just before the swap. A swap by the pad or by the
+pool's migrator is the protocol's, nobody's trade. Checked on the live chain
+on 2026-11-27: 63 pools, 29 swaps in 600,000 blocks, each given to a wallet,
+the twelve looked at being the transaction's own sender. A coin's pool is
+what the chain says it is (`graduatedVia` on the pad, `pairOf` on that
+migrator, `token0` on the pair), asked once and kept in `pools.json`; no
+swap is read past a graduation until its pool is known. Who receives a
+coin's creator fees is read from the pad (`feeRecipient`) for the coins
+traded in the window and believed ten minutes.
+
+What the rules do not stop: many wallets. Each needs its own faucet zkLTC,
+four days and three coins for a ticket; the draw takes one ticket a wallet.
+A sprint is a contest of attendance, and is worded as one.
+
 ## Referrals
 
 The invite link is the wallet address: `notus-pad.fun/?ref=0x…`. No codes to

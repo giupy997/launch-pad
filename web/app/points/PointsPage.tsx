@@ -9,6 +9,7 @@ import { mysticName } from "@/lib/names";
 import { ago, fmtPoints, PointsApiError, useLeaderboard, usePointsChain, useSeason, useWalletPoints } from "@/lib/points/client";
 import type { SeasonView } from "@/lib/points/types";
 import { InviteLink } from "@/components/InviteLink";
+import { SprintSection } from "@/components/SprintSection";
 
 export function PointsPage() {
   const pc = usePointsChain();
@@ -59,6 +60,8 @@ function Season({ chainKey, quoteDecimals, quoteSymbol }: { chainKey: string; qu
         {notConnected && <p className="text-sm text-zinc-500">The points service is not connected to this site yet.</p>}
         {season.error && !notConnected && <p className="text-sm text-zinc-500">{season.error.message}</p>}
       </header>
+
+      <SprintSection chainKey={chainKey} quoteDecimals={quoteDecimals} quoteSymbol={quoteSymbol} />
 
       {address && (
         <section className="card p-5 sm:p-6 space-y-4">

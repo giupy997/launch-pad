@@ -120,3 +120,70 @@ export type WalletView = {
   /** the block the invitee's own bonus lasts to, if bound */
   inviteeBonusUntil: string | null;
 };
+
+/** a wallet's line on the sprint's board (lib/points/sprint.ts) */
+export type SprintRowView = {
+  rank: number;
+  wallet: `0x${string}`;
+  points: number;
+  /** the quote that counted, inside each day's cap, in its smallest unit, as a decimal string */
+  volume: string;
+  /** days whose cap the wallet filled, days with a counted trade, different coins traded */
+  fullDays: number;
+  activeDays: number;
+  coins: number;
+  /** whether the wallet holds a ticket for the draw */
+  ticket: boolean;
+};
+
+export type SprintView = {
+  chain: string;
+  name: string;
+  /** the window, in blocks: the first and the last that count, a day's blocks, the days */
+  start: string;
+  end: string;
+  dayBlocks: string;
+  days: number;
+  /** the block whose hash decides the draw */
+  drawBlock: string;
+  state: "upcoming" | "running" | "ended";
+  /** the day in progress, from 1; null outside the window */
+  day: number | null;
+  /** true once every block of the window is read: the board is the final one */
+  final: boolean;
+  /** the pad's block and the pools' block the board is computed up to */
+  last: string;
+  swapsLast: string;
+  quoteSymbol: string;
+  /** the chain's seconds a block, measured over its last day: for an estimate of when a block comes */
+  blockSeconds: number;
+  rules: {
+    pointsPerQuote: number;
+    dailyQuote: number;
+    dailyPoints: number;
+    earlyBuyers: number;
+    graduation: number;
+    ticketQuote: number;
+    ticketDays: number;
+    ticketCoins: number;
+    top: number[];
+    drawn: number;
+    drawnPrize: number;
+  };
+  wallets: number;
+  tickets: number;
+  /** graduated coins whose pool is read */
+  pools: number;
+  rows: SprintRowView[];
+  /** a day's cap in the quote's smallest unit, as a decimal string */
+  capQuote: string;
+  updatedAt: number | null;
+  swapsError: string | null;
+};
+
+export type SprintWalletView = {
+  wallet: `0x${string}`;
+  row: SprintRowView | null;
+  /** the day in progress and what the wallet has of it; null outside the window */
+  today: { day: number; volume: string; points: number } | null;
+};

@@ -8,7 +8,7 @@ import { NextResponse, type NextRequest } from "next/server";
 export const dynamic = "force-dynamic";
 
 const BASE = process.env.POINTS_URL?.replace(/\/$/, "");
-const ALLOWED = /^(health|[a-z0-9-]+\/(season|leaderboard|wallet\/0x[0-9a-fA-F]{40}|referral))$/;
+const ALLOWED = /^(health|[a-z0-9-]+\/(season|leaderboard|sprint|sprint\/0x[0-9a-fA-F]{40}|wallet\/0x[0-9a-fA-F]{40}|referral))$/;
 const MAX_BODY = 4_096;
 
 const cache = (seconds: number): Record<string, string> =>

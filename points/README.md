@@ -77,7 +77,15 @@ GET  /:chain/season                       chain, season, rules, what is indexed
 GET  /:chain/leaderboard?limit=100        rank, wallet, points, trades, volume (quote wei), invitees
 GET  /:chain/wallet/0x…                   points by kind, rank, trades, volume, inviter, invitees, bonus end
 POST /:chain/referral                     { invitee, inviter, signature } → 201; 400 bad claim; 409 already invited; 429 too many
+GET  /:chain/sprint                       the sprint: its blocks, its state, the rules, the first hundred of its board (?full=1: every wallet)
+GET  /:chain/sprint/0x…                   one wallet's line in the sprint, and what the day in progress still gives it
 ```
+
+`node points/sprint-winners.ts` prints the sprint's winners once the board is
+final: the first five, and five drawn among the ticket holders by the hash of
+the draw block, read from the chain (`POINTS.md`, "The Sprint"). `/health`
+names, on a chain with a sprint, the block the pools' swaps are read up to
+(`swapsLast`), the pools known and why the swaps are behind, if they are.
 
 Points come as numbers with up to three decimals (they are kept in
 thousandths); `volume` comes as a decimal string of the quote's smallest unit.

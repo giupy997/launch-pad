@@ -349,7 +349,11 @@ Points and referrals, a season-based record of every wallet's contribution
 derived from the pad's events off-chain (20 points per LTC traded, bonuses on
 graduations, invite links), come with LitVM and are rehearsed on its Liteforge
 testnet first; the design, and the other features that come with LitVM, are in
-[`POINTS.md`](POINTS.md).
+[`POINTS.md`](POINTS.md). A sprint is a week with a board of its own on top
+of the same facts, pool trades included, with a daily cap, a ranking that
+settles ties and a draw by a block's hash (`web/lib/points/sprint.ts`, the
+Sprint section of the points page, `points/sprint-winners.ts`): the first,
+the Notus Sprint, runs on Liteforge from block 76,194,000.
 
 ## Multichain
 

@@ -40,6 +40,7 @@ const KEYS = (process.env.NOTUS_POINTS_CHAINS ?? "liteforge")
 const stamp = () => new Date().toISOString().slice(11, 19);
 const log = (line: string) => console.log(`[${stamp()}] ${line}`);
 
+const chainOf = (key: string) => POINTS_CHAINS[key];
 const indexers = new Map<string, ChainIndexer>();
 for (const key of KEYS) {
   const chain = POINTS_CHAINS[key];
@@ -143,7 +144,7 @@ function readBody(req: IncomingMessage, limit = 4_096): Promise<string | null> {
   });
 }
 
-const ROUTE = /^\/([a-z0-9-]+)\/(season|leaderboard|referral|trades|wallet\/(0x[0-9a-fA-F]{40})|coin\/(0x[0-9a-fA-F]{40})\/(trades|holders))\/?$/;
+const ROUTE = /^\/([a-z0-9-]+)\/(season|leaderboard|referral|trades|sprint|wallet\/(0x[0-9a-fA-F]{40})|coin\/(0x[0-9a-fA-F]{40})\/(trades|holders)|sprint\/(0x[0-9a-fA-F]{40}))\/?$/;
 
 // one request: a throw anywhere in here is answered 500 and logged, never left to
 // take the process down (an unhandled rejection exits Node)
@@ -184,6 +185,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         referrals: ix.referrals.size,
         transfersLast: ix.transfersLast.toString(),
         transfersError: ix.transfersError,
+        // the Sprint's pool swaps, where the chain has a sprint: the block read up to, and why not further
+        ...(chainOf(key)?.sprint ? { swapsLast: ix.swapsLast.toString(), swapsError: ix.swapsError, pools: ix.pools.size } : {}),
         lastError: ix.lastError,
       };
     }
@@ -254,6 +257,14 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (what === "leaderboard") {
     const limit = Number(url.searchParams.get("limit") ?? 100);
     json(res, 200, { season: ix.season().season, updatedAt: ix.updatedAt, rows: ix.leaderboard(Number.isFinite(limit) ? limit : 100) }, true, head);
+    return;
+  }
+  if (what === "sprint" || what.startsWith("sprint/")) {
+    // the sprint's board (its first hundred; all of it with ?full=1, for the winners' script),
+    // or one wallet in it
+    const view = what === "sprint" ? ix.sprint(url.searchParams.get("full") === "1") : ix.sprintWallet(m[6]);
+    if (!view) json(res, 404, { error: "no sprint on this chain" });
+    else json(res, 200, view, true, head);
     return;
   }
   if (what.startsWith("wallet/")) {

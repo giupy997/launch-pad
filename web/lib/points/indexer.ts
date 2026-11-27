@@ -4,7 +4,7 @@
 // wallet's view from memory.
 
 import { type PointsChain } from "./chains.ts";
-import { decodePadLog, decodeTransferLog, eventOrder, PAD_TOPICS, TRANSFER_TOPIC, type PadEvent } from "./decode.ts";
+import { addressOf, callData, decodePadLog, decodePoolSwaps, decodeTransferLog, eventOrder, PAD_TOPICS, SWAP_TOPIC, TRANSFER_TOPIC, type PadEvent, type PoolRef } from "./decode.ts";
 import { blocksSince } from "./pace.ts";
 
 /** a node's host, the name a learned chunk is kept under (never its path: a URL may carry a key) */
@@ -33,8 +33,9 @@ import {
   inviterChainHas,
 } from "./rules.ts";
 import { stretches, type Nodes } from "./scan.ts";
+import { computeSprint, sprintDay, sprintEnd, SPRINT_RULES, type SprintRow, type SprintTrade } from "./sprint.ts";
 import type { Store } from "./store.ts";
-import type { CoinHoldersView, CoinTradesView, LeaderboardRow, PadTradesView, SeasonView, WalletView } from "./types.ts";
+import type { CoinHoldersView, CoinTradesView, LeaderboardRow, PadTradesView, SeasonView, SprintRowView, SprintView, SprintWalletView, WalletView } from "./types.ts";
 import type { PackedTrade } from "../trades/scan.ts";
 
 const ZERO = "0x0000000000000000000000000000000000000000";
@@ -45,6 +46,13 @@ const TOP = 100;
 const PROBE = 8;
 /** block times read from the chain per answer: the rest come with the next */
 const STAMPS_PER_CALL = 60;
+/** graduated coins whose pool is asked of the chain in one pass (three reads each) */
+const POOLS_PER_PASS = 25;
+/** passes before a graduated coin found without a pool is asked about again */
+const NO_POOL_PASSES = 200;
+/** how long a coin's fee recipient is believed, and how many are read a pass */
+const FEE_RECIPIENT_MS = 10 * 60_000;
+const FEE_READS_PER_PASS = 20;
 const low = (a: string) => a.toLowerCase() as `0x${string}`;
 
 export type IndexerOptions = {
@@ -68,6 +76,22 @@ export class ChainIndexer {
    *  (a service that never read them starts at the deploy block, a stretch a pass) */
   transfersLast: bigint;
   transfersError: string | null = null;
+  /** The Sprint's swaps: the trades in the pools of graduated coins, read over the sprint's
+   *  window alone (the season scores the pad's curve; nothing reads the pools outside it). */
+  readonly swaps: SprintTrade[] = [];
+  /** the pool of each graduated coin, by the coin, as the chain named it */
+  readonly pools = new Map<string, PoolRef>();
+  /** graduated coins the chain named no pool for, and the pass that asked */
+  private readonly noPool = new Map<string, number>();
+  /** the newest block whose pool swaps are indexed */
+  swapsLast: bigint;
+  swapsError: string | null = null;
+  /** who receives a coin's creator fees where it is not the creator, for the coins traded in
+   *  the sprint: their trades on it do not count (read from the pad, believed ten minutes) */
+  private readonly feeRecipients = new Map<string, string>();
+  private readonly feeReadAt = new Map<string, number>();
+  sprintRows: SprintRow[] = [];
+  private sprintRanks = new Map<string, number>();
   private readonly blockTimes = new Map<bigint, number>();
   private readonly isContract = new Map<string, boolean>();
   head = 0n;
@@ -100,11 +124,22 @@ export class ChainIndexer {
     for (const r of store.loadReferrals()) this.referrals.set(r.invitee.toLowerCase(), r);
     this.last = meta?.last ?? chain.deployBlock - 1n;
     this.transfersLast = meta?.transfersLast ?? chain.deployBlock - 1n;
+    for (const pool of store.loadPools()) this.pools.set(pool.token, pool);
+    // a service that never read the pools starts at the sprint's first block, or where the
+    // pad's logs stand if that is earlier: nothing before the window is ever read
+    this.swapsLast = meta?.swapsLast ?? (chain.sprint && chain.sprint.start - 1n < this.last ? chain.sprint.start - 1n : this.last);
     this.recompute();
   }
 
   private meta() {
-    return { last: this.last, rulesVersion: RULES_VERSION, chunk: this.nodes.chunk, chunkFrom: nodeHost(this.nodes.urls[0]), transfersLast: this.transfersLast };
+    return {
+      last: this.last,
+      rulesVersion: RULES_VERSION,
+      chunk: this.nodes.chunk,
+      chunkFrom: nodeHost(this.nodes.urls[0]),
+      transfersLast: this.transfersLast,
+      swapsLast: this.swapsLast,
+    };
   }
 
   private apply(ev: PadEvent) {
@@ -139,6 +174,9 @@ export class ChainIndexer {
         break;
       case "freezeCancelled":
         this.freezeBlock = null; // withdrawn before it landed: the season runs on
+        break;
+      case "swap":
+        this.swaps.push({ tx: ev.tx, logIndex: ev.logIndex, block: ev.block, token: ev.token, wallet: ev.wallet, side: ev.side, quote: ev.quote });
         break;
       case "transfer": {
         let b = this.balances.get(ev.token);
@@ -190,6 +228,18 @@ export class ChainIndexer {
       stats.set(t.wallet, s);
     }
     this.stats = stats;
+    const sprint = this.chain.sprint;
+    if (sprint) {
+      this.sprintRows = computeSprint({
+        trades: [...this.trades, ...this.swaps],
+        coins: this.coins.values(),
+        feeRecipients: this.feeRecipients,
+        sprint,
+        quoteDecimals: this.chain.quoteDecimals,
+        hidden: this.hidden,
+      });
+      this.sprintRanks = new Map(this.sprintRows.map((r, i) => [r.wallet, i + 1]));
+    }
   }
 
   /** read the blocks mined since the last pass (up to maxChunksPerPass ranges), keep what came back contiguous */
@@ -204,6 +254,7 @@ export class ChainIndexer {
         // nothing mined since (a quiet chain makes no blocks): a pass all the same, and the
         // coins' transfers read on if they are behind
         await this.readTransfers();
+        if (await this.readSwaps()) this.recompute();
         this.lastError = null;
         this.passes++;
         this.updatedAt = Math.floor(this.now() / 1000);
@@ -228,6 +279,7 @@ export class ChainIndexer {
       this.last = upTo;
       this.store.writeMeta(this.meta());
       await this.readTransfers();
+      await this.readSwaps();
       this.recompute();
       this.passes++;
       this.updatedAt = Math.floor(this.now() / 1000);
@@ -270,6 +322,138 @@ export class ChainIndexer {
     } catch (e) {
       this.transfersError = (e as Error).message.split("\n")[0];
     }
+  }
+
+  private ethCall(to: `0x${string}`, data: `0x${string}`): Promise<unknown> {
+    return this.nodes.call("eth_call", [{ to, data }, "latest"]);
+  }
+
+  /** The pool of every coin graduated by block `upTo`, asked of the chain: the migrator the
+   *  pad says it graduated through, the pair that migrator seeded, the side the coin is on.
+   *  A few coins a pass; a coin the chain names no pool for (graduated with no migrator set,
+   *  a migrator that does not say) is asked about again later. A node that does not answer
+   *  throws: the caller reads no swap until every pool in its range is known. */
+  private async resolvePools(upTo: bigint) {
+    let asked = 0;
+    let found = false;
+    for (const c of this.coins.values()) {
+      if (c.graduatedBlock === null || c.graduatedBlock > upTo || this.pools.has(c.token)) continue;
+      const tried = this.noPool.get(c.token);
+      if (tried !== undefined && this.passes - tried < NO_POOL_PASSES) continue;
+      if (asked++ >= POOLS_PER_PASS) break;
+      const none = () => this.noPool.set(c.token, this.passes);
+      try {
+        const via = addressOf(await this.ethCall(this.chain.pad, callData("graduatedVia", c.token)));
+        if (!via || via === ZERO) {
+          none();
+          continue;
+        }
+        const pair = addressOf(await this.ethCall(via, callData("pairOf", c.token)));
+        if (!pair || pair === ZERO) {
+          none();
+          continue;
+        }
+        const token0 = addressOf(await this.ethCall(pair, callData("token0")));
+        if (!token0) {
+          none();
+          continue;
+        }
+        this.pools.set(c.token, { token: c.token, pair, tokenIsZero: token0 === c.token, via });
+        this.noPool.delete(c.token);
+        found = true;
+      } catch (e) {
+        // a contract that does not have the getter answers a revert: no pool to read. Anything
+        // else is the node's, and the swaps wait for it
+        if (/revert/i.test((e as Error).message)) none();
+        else throw e;
+      }
+    }
+    if (found) this.store.savePools([...this.pools.values()]);
+  }
+
+  /** Who receives the creator fees of the coins traded in the sprint, where the creator
+   *  named another wallet (feeRecipient on the pad; none on a pad without it): a few a pass,
+   *  each believed ten minutes. True when one changed. A failure is the next pass's. */
+  private async refreshFeeRecipients(): Promise<boolean> {
+    const sprint = this.chain.sprint!;
+    const end = sprintEnd(sprint);
+    const tokens = new Set<string>();
+    for (let i = this.trades.length - 1; i >= 0 && this.trades[i].block >= sprint.start; i--) if (this.trades[i].block <= end) tokens.add(this.trades[i].token);
+    for (const t of this.swaps) tokens.add(t.token);
+    const now = this.now();
+    let read = 0;
+    let changed = false;
+    for (const token of tokens) {
+      if (now - (this.feeReadAt.get(token) ?? -FEE_RECIPIENT_MS) < FEE_RECIPIENT_MS) continue;
+      if (read++ >= FEE_READS_PER_PASS) break;
+      try {
+        const a = addressOf(await this.ethCall(this.chain.pad, callData("feeRecipient", token as `0x${string}`)));
+        this.feeReadAt.set(token, now);
+        if (a && a !== ZERO) {
+          if (this.feeRecipients.get(token) !== a) changed = true;
+          this.feeRecipients.set(token, a);
+        } else if (this.feeRecipients.delete(token)) changed = true;
+      } catch (e) {
+        if (/revert/i.test((e as Error).message)) this.feeReadAt.set(token, now); // a pad without the getter: the creator alone
+        else break;
+      }
+    }
+    return changed;
+  }
+
+  /** The swaps in the pools of graduated coins over the sprint's window, a stretch a pass,
+   *  from where they were left up to the pad's own block: the pairs' Swap logs and the coins'
+   *  Transfer logs in one filter (decodePoolSwaps reads who traded from both). Nothing is
+   *  read before the window or after it, and no range in which a coin graduated whose pool
+   *  is not known yet. A failure is noted, never thrown, so the pad's pass stands; true when
+   *  a swap or a fee recipient changed what the board says. */
+  private async readSwaps(): Promise<boolean> {
+    const sprint = this.chain.sprint;
+    if (!sprint) return false;
+    const end = sprintEnd(sprint);
+    let changed = false;
+    try {
+      if (this.last >= sprint.start) changed = await this.refreshFeeRecipients();
+      if (this.swapsLast < sprint.start - 1n) this.swapsLast = this.last < sprint.start - 1n ? this.last : sprint.start - 1n;
+      const upTo = this.last < end ? this.last : end;
+      // the pools are asked for ahead of the window too, so the first block of it finds them known
+      await this.resolvePools(this.last);
+      if (this.swapsLast >= upTo) {
+        this.swapsError = null;
+        return changed;
+      }
+      const from = this.swapsLast + 1n;
+      const cap = from + this.nodes.chunk * BigInt(this.maxChunksPerPass) - 1n;
+      let to = upTo < cap ? upTo : cap;
+      let waiting = 0;
+      for (const c of this.coins.values()) {
+        if (c.graduatedBlock === null || c.graduatedBlock > to || this.pools.has(c.token) || this.noPool.has(c.token)) continue;
+        waiting++;
+        if (c.graduatedBlock - 1n < to) to = c.graduatedBlock - 1n;
+      }
+      if (to < from) throw new Error(`${waiting} graduated coins' pools still to ask the chain for`);
+      const pools = [...this.pools.values()];
+      if (pools.length) {
+        const { logs, ok, failed } = await this.nodes.getLogs({ address: [...pools.map((p) => p.pair), ...pools.map((p) => p.token)], topics: [[SWAP_TOPIC, TRANSFER_TOPIC]] }, from, to);
+        const first = stretches(ok).find((s) => s.lo === from);
+        if (!first) throw new Error(`no node served the pools' swaps ${from}…${to}` + (failed.length ? ` (${failed.length} ranges refused)` : ""));
+        const within = logs.filter((l) => BigInt(l.blockNumber) >= from && BigInt(l.blockNumber) <= first.hi);
+        const events = decodePoolSwaps(within, new Map(pools.map((p) => [p.pair, p])), this.chain.pad)
+          .filter((e) => !this.seen.has(`${e.tx}:${e.logIndex}`))
+          .sort(eventOrder);
+        this.store.appendEvents(events);
+        for (const ev of events) this.apply(ev);
+        if (events.length) changed = true;
+        this.swapsLast = first.hi;
+      } else {
+        this.swapsLast = to; // no pool yet: nothing to read there
+      }
+      this.store.writeMeta(this.meta());
+      this.swapsError = null;
+    } catch (e) {
+      this.swapsError = (e as Error).message.split("\n")[0];
+    }
+    return changed;
   }
 
   /** the times of these blocks, read from the chain and kept; a few a call, the newest first */
@@ -427,6 +611,87 @@ export class ChainIndexer {
       },
       updatedAt: this.updatedAt,
       lastError: this.lastError,
+    };
+  }
+
+  private sprintRow(r: SprintRow, rank: number): SprintRowView {
+    return {
+      rank,
+      wallet: r.wallet,
+      points: milliToPoints(r.milli),
+      volume: r.volume.toString(),
+      fullDays: r.fullDays,
+      activeDays: r.activeDays,
+      coins: r.coins,
+      ticket: r.ticket,
+    };
+  }
+
+  /** The sprint as it stands: where the chain is in its window, the rules, the board (its
+   *  first hundred, or all of it for the winners' script). Null on a chain without one. */
+  sprint(full = false): SprintView | null {
+    const s = this.chain.sprint;
+    if (!s) return null;
+    const end = sprintEnd(s);
+    const day = sprintDay(s, this.last);
+    const unit = 10n ** BigInt(this.chain.quoteDecimals);
+    const rows = full ? this.sprintRows : this.sprintRows.slice(0, 100);
+    return {
+      chain: this.chain.key,
+      name: s.name,
+      start: s.start.toString(),
+      end: end.toString(),
+      dayBlocks: s.dayBlocks.toString(),
+      days: s.days,
+      drawBlock: s.drawBlock.toString(),
+      state: this.last < s.start ? "upcoming" : this.last > end ? "ended" : "running",
+      day: day === null ? null : day + 1,
+      // every block of the window read, the pad's and the pools': the board will not move again
+      final: this.last >= end && this.swapsLast >= end,
+      last: this.last.toString(),
+      swapsLast: this.swapsLast.toString(),
+      quoteSymbol: this.chain.quoteSymbol,
+      // the chain's pace as measured over the last day (the configured one until a search has answered)
+      blockSeconds: 86_400 / Number(this.dayBlocks()),
+      rules: {
+        pointsPerQuote: Number(SPRINT_RULES.milliPerQuote) / 1000,
+        dailyQuote: Number(SPRINT_RULES.dailyQuote),
+        dailyPoints: Number(SPRINT_RULES.dailyMilli) / 1000,
+        earlyBuyers: SPRINT_RULES.earlyBuyers,
+        graduation: Number(SPRINT_RULES.graduationMilli) / 1000,
+        ticketQuote: Number(SPRINT_RULES.ticketQuote),
+        ticketDays: SPRINT_RULES.ticketDays,
+        ticketCoins: SPRINT_RULES.ticketCoins,
+        top: [...SPRINT_RULES.top],
+        drawn: SPRINT_RULES.drawn,
+        drawnPrize: SPRINT_RULES.drawnPrize,
+      },
+      wallets: this.sprintRows.length,
+      tickets: this.sprintRows.filter((r) => r.ticket).length,
+      pools: this.pools.size,
+      rows: rows.map((r, i) => this.sprintRow(r, i + 1)),
+      capQuote: (SPRINT_RULES.dailyQuote * unit).toString(),
+      updatedAt: this.updatedAt,
+      swapsError: this.swapsError,
+    };
+  }
+
+  /** one wallet in the sprint: its row, and what the day in progress still gives it */
+  sprintWallet(address: string): SprintWalletView | null {
+    const s = this.chain.sprint;
+    if (!s) return null;
+    const w = low(address);
+    const rank = this.sprintRanks.get(w) ?? null;
+    const r = rank === null ? null : this.sprintRows[rank - 1];
+    const today = sprintDay(s, this.last);
+    const sameDay = r !== null && today !== null && r.lastDay === today;
+    return {
+      wallet: w,
+      row: r ? this.sprintRow(r, rank!) : null,
+      today:
+        today === null
+          ? null
+          : { day: today + 1, volume: (sameDay ? r.lastDayVolume : 0n).toString(), points: milliToPoints(sameDay ? r.lastDayMilli : 0n) },
     };
   }
 
