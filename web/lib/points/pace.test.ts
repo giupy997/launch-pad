@@ -2,7 +2,7 @@
 //   node --test --experimental-strip-types lib/points/pace.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blocksSince } from "./pace.ts";
+import { blocksSince, usualPace } from "./pace.ts";
 
 /** a chain from a list of stretches: `blocks` blocks, `seconds` apart each, oldest first */
 function chainOf(stretches: { blocks: number; seconds: number }[]) {
@@ -74,4 +74,28 @@ test("a node that does not say fails the search, so the caller keeps what it had
       10n
     )
   );
+});
+
+test("the usual pace: a halt of some hours leaves the median where it was", async () => {
+  // a day and a half at 0.25 s a block with four slow stretches in it, as Liteforge had on 2026-11-28
+  const c = chainOf([
+    { blocks: 200_000, seconds: 0.25 },
+    { blocks: 110_000, seconds: 0.5 },
+    { blocks: 260_000, seconds: 0.25 },
+  ]);
+  const pace = await usualPace(c.timeOf, c.latest, 43_200n);
+  assert.ok(pace !== null && Math.abs(pace - 0.25) < 1e-9, `0.25 expected, got ${pace}`);
+  assert.equal(c.reads(), 13);
+  // the average over the same blocks carries the halt
+  const day = Number(await blocksSince(c.timeOf, c.latest, 86_400, 345_600n));
+  assert.ok(86_400 / day > 0.27);
+});
+
+test("the usual pace: a short chain is measured on the stretches it has, and none is null", async () => {
+  const c = chainOf([{ blocks: 100_000, seconds: 0.2 }]);
+  const pace = await usualPace(c.timeOf, c.latest, 43_200n);
+  assert.ok(pace !== null && Math.abs(pace - 0.2) < 1e-6);
+  assert.equal(c.reads(), 3);
+  assert.equal(await usualPace(c.timeOf, 1_000n, 43_200n), null);
+  assert.equal(await usualPace(c.timeOf, c.latest, 0n), null);
 });

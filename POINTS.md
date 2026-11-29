@@ -116,7 +116,12 @@ numbers, because a block is what the contract and the indexer agree on; the
 hours are estimates and the page says so. They move when the chain stops: on
 2026-11-28 it made 295,313 blocks in a day, and a start first set for the
 29th had slipped by more than four hours when it was moved to the 30th. A
-halt during the event makes that day longer for everyone alike.
+halt during the event makes that day longer for everyone alike. The page's
+hours are counted at the chain's usual pace, the median of its last twelve
+stretches of 43,200 blocks (`usualPace` in `web/lib/points/pace.ts`), not at
+the last day's average: a halt stays in an average for a day, and on
+2026-11-29 the average (0.288 s a block) put the start three and a half
+hours after the hour the usual pace (0.251) gives.
 
 **The ranking** is by points. With a cap, ties are the rule and not the
 exception (a wallet that trades its 3 zkLTC every day ends at 420, with a

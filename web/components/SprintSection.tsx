@@ -26,7 +26,7 @@ export function SprintSection({ chainKey, quoteDecimals, quoteSymbol }: { chainK
   const start = BigInt(s.start);
   const end = BigInt(s.end);
   // a block's hour, counted from the block the service last read and the second it read it,
-  // at the chain's configured pace: an estimate, the block is what counts
+  // at the chain's usual pace as the service measures it: an estimate, the block is what counts
   const when = (block: bigint) =>
     new Date(((s.updatedAt ?? now) + Number(block - last) * s.blockSeconds) * 1000).toLocaleString(undefined, {
       weekday: "short",

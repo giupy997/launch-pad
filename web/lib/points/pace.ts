@@ -53,3 +53,26 @@ export async function blocksSince(
   }
   return latest - hi;
 }
+
+/** The chain's usual seconds a block: the median over the last `n` stretches
+ *  of `stretch` blocks each, counted back from `latest`. A halt of some hours
+ *  slows a stretch or two and leaves the median where it was, where an average
+ *  over the same blocks carries the halt for as long as it stays in the
+ *  window: on 2026-11-29 Liteforge's last day averaged 0.290 s a block with
+ *  four slow stretches in it, and every other stretch ran at 0.251. For "when
+ *  does a block come" the usual pace is the better guess. Reads `n + 1`
+ *  timestamps at once; null where the chain is shorter than one stretch. */
+export async function usualPace(timeOf: (block: bigint) => Promise<number>, latest: bigint, stretch: bigint, n = 12): Promise<number | null> {
+  if (stretch <= 0n) return null;
+  const marks: bigint[] = [];
+  for (let b = latest; b >= 0n && marks.length <= n; b -= stretch) marks.push(b);
+  if (marks.length < 2) return null;
+  const times = await Promise.all(marks.map(timeOf));
+  const paces = times
+    .slice(1)
+    .map((t, i) => (times[i] - t) / Number(stretch))
+    .sort((a, b) => a - b);
+  const mid = paces.length >> 1;
+  const median = paces.length % 2 ? paces[mid] : (paces[mid - 1] + paces[mid]) / 2;
+  return median > 0 ? median : null;
+}

@@ -155,7 +155,7 @@ export type SprintView = {
   last: string;
   swapsLast: string;
   quoteSymbol: string;
-  /** the chain's seconds a block, measured over its last day: for an estimate of when a block comes */
+  /** the chain's usual seconds a block (the median of its last stretches of some three hours): for an estimate of when a block comes */
   blockSeconds: number;
   rules: {
     pointsPerQuote: number;

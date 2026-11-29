@@ -5,7 +5,7 @@
 
 import { type PointsChain } from "./chains.ts";
 import { addressOf, callData, decodePadLog, decodePoolSwaps, decodeTransferLog, eventOrder, PAD_TOPICS, SWAP_TOPIC, TRANSFER_TOPIC, type PadEvent, type PoolRef } from "./decode.ts";
-import { blocksSince } from "./pace.ts";
+import { blocksSince, usualPace } from "./pace.ts";
 
 /** a node's host, the name a learned chunk is kept under (never its path: a URL may carry a key) */
 export function nodeHost(url: string): string {
@@ -501,13 +501,23 @@ export class ChainIndexer {
   dayBlocks(): bigint {
     return this.day?.blocks ?? BigInt(Math.round(86_400 / this.chain.blockSeconds));
   }
+  private usual: number | null = null;
+  /** The chain's usual seconds a block, for "when does a block come": the median of its last
+   *  twelve stretches of some three hours (lib/points/pace.ts), measured with the day; the
+   *  configured pace until it has answered. The day's average is not this: a halt of a few
+   *  hours stays in it for a day, and the sprint's start read three and a half hours late. */
+  paceSeconds(): number {
+    return this.usual ?? this.chain.blockSeconds;
+  }
   private async refreshDay() {
     if (this.day && this.now() - this.day.at < 600_000) return;
+    const timeOf = (n: bigint) => this.nodes.blockTime(n);
     try {
-      const blocks = await blocksSince((n) => this.nodes.blockTime(n), this.last, 86_400, BigInt(Math.round(86_400 / this.chain.blockSeconds)));
+      const blocks = await blocksSince(timeOf, this.last, 86_400, BigInt(Math.round(86_400 / this.chain.blockSeconds)));
       this.day = { at: this.now(), blocks };
+      this.usual = (await usualPace(timeOf, this.last, BigInt(Math.round(10_800 / this.chain.blockSeconds)))) ?? this.usual;
     } catch {
-      /* the next pass asks again; the day stays what it was */
+      /* the next pass asks again; the day and the pace stay what they were */
     }
   }
 
@@ -651,8 +661,8 @@ export class ChainIndexer {
       last: this.last.toString(),
       swapsLast: this.swapsLast.toString(),
       quoteSymbol: this.chain.quoteSymbol,
-      // the chain's pace as measured over the last day (the configured one until a search has answered)
-      blockSeconds: 86_400 / Number(this.dayBlocks()),
+      // the chain's usual pace (the configured one until it has been measured)
+      blockSeconds: this.paceSeconds(),
       rules: {
         pointsPerQuote: Number(SPRINT_RULES.milliPerQuote) / 1000,
         dailyQuote: Number(SPRINT_RULES.dailyQuote),
