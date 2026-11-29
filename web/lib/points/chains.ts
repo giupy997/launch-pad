@@ -110,13 +110,16 @@ export const POINTS_CHAINS: Record<string, PointsChain> = {
     lag: 60n,
     hidden: [],
     season: { number: 0, name: "Season 0", start: 57_741_789n, end: null, rehearsal: true },
-    // The Notus Sprint: seven days from block 76,194,000, which the chain reaches about
-    // 2026-11-29 18:00 UTC at the pace of the week before (0.2507 s a block, measured on
-    // 2026-11-27 over 2,419,200 blocks), to block 78,613,199, about 2026-12-06 18:27 UTC. A
-    // day is 345,600 blocks, what the season's 0.25 s makes of a day and the chain makes in
-    // 24.07 hours. The draw is by the hash of block 78,614,199, a thousand blocks after the
-    // end. Announced as block numbers: the hours are estimates (POINTS.md, "The Sprint").
-    sprint: { name: "Notus Sprint", start: 76_194_000n, dayBlocks: 345_600n, days: 7, drawBlock: 78_614_199n },
+    // The Notus Event (a sprint, lib/points/sprint.ts): seven days from block 76,476,000,
+    // which the chain reaches about 2026-11-30 18:00 UTC at its usual pace (0.251 s a block
+    // over the six hours before it was set, 2026-11-29 18:23 UTC), to block 78,895,199,
+    // about 2026-12-07 18:30 UTC. A day is 345,600 blocks, what the season's 0.25 s makes
+    // of a day and the chain makes in 24.07 hours when it does not stop: on 2026-11-28 it
+    // made 295,313 blocks in a day, and the start first set for the 29th (block 76,194,000)
+    // had slipped by more than four hours when it was moved. The draw is by the hash of
+    // block 78,896,199, a thousand blocks after the end. Announced as block numbers: the
+    // hours are estimates the page recomputes from the measured pace (POINTS.md, "The Sprint").
+    sprint: { name: "Notus Event", start: 76_476_000n, dayBlocks: 345_600n, days: 7, drawBlock: 78_896_199n },
     explorer: LITEFORGE_EXPLORER,
   },
   // Base: the v12 pad in cbLTC (the v11 pad 0xEfbB…b5f4, block 52,180,589, is

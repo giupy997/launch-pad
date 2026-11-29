@@ -353,7 +353,7 @@ testnet first; the design, and the other features that come with LitVM, are in
 of the same facts, pool trades included, with a daily cap, a ranking that
 settles ties and a draw by a block's hash (`web/lib/points/sprint.ts`, the
 Sprint section of the points page, `points/sprint-winners.ts`): the first,
-the Notus Sprint, runs on Liteforge from block 76,194,000.
+the Notus Event, runs on Liteforge from block 76,476,000.
 
 ## Multichain
 

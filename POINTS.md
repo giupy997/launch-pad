@@ -87,9 +87,9 @@ rule change replays the season deterministically.
 A sprint is a week with a board of its own, beside the season and without
 touching it: everyone starts from zero at a start block, only what happens
 up to the end block counts, and the season's ledger is as it was. The first
-is the **Notus Sprint** on Liteforge, 500 dollars in NOTUS: from block
-76,194,000 (about 2026-11-29 18:00 UTC) to block 78,613,199 (about
-2026-12-06 18:27 UTC). The rules are code, `web/lib/points/sprint.ts`, and
+is the **Notus Event** on Liteforge (the name the page gives it), 500 dollars in NOTUS: from block
+76,476,000 (about 2026-11-30 18:00 UTC) to block 78,895,199 (about
+2026-12-07 18:30 UTC). The rules are code, `web/lib/points/sprint.ts`, and
 the same facts the season reads.
 
 Why not the season's board: by 2026-11-13 its first place stood at 19,687
@@ -113,7 +113,10 @@ A day is 345,600 blocks, what the season's 0.25 s a block makes of a day;
 the chain made them in 24.07 hours the week before (0.2507 s a block over
 2,419,200 blocks, measured 2026-11-27). The window is announced as block
 numbers, because a block is what the contract and the indexer agree on; the
-hours are estimates and the page says so.
+hours are estimates and the page says so. They move when the chain stops: on
+2026-11-28 it made 295,313 blocks in a day, and a start first set for the
+29th had slipped by more than four hours when it was moved to the 30th. A
+halt during the event makes that day longer for everyone alike.
 
 **The ranking** is by points. With a cap, ties are the rule and not the
 exception (a wallet that trades its 3 zkLTC every day ends at 420, with a
@@ -126,7 +129,7 @@ pad beats being quick on the last day.
 Five more wallets are drawn, 50 dollars each, among those that hold a ticket
 and are not among the five: a ticket takes 5 zkLTC of counted volume,
 activity on 4 of the 7 days and 3 different coins, one ticket a wallet. The
-draw is decided by the hash of block 78,614,199, a thousand blocks after the
+draw is decided by the hash of block 78,896,199, a thousand blocks after the
 end, which does not exist while anyone can still trade: the ticket holders
 in the order of their addresses, and for each prize the hash of (the block's
 hash, the prize's number) names one of those still in (`drawWinners`).

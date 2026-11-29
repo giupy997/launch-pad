@@ -46,18 +46,19 @@ export function SprintSection({ chainKey, quoteDecimals, quoteSymbol }: { chainK
     <section className="card relative overflow-hidden p-6 sm:p-8 space-y-6 border-amber-300/20">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="pill border-amber-300/30 text-amber-200">{s.name}</span>
-          {s.state === "upcoming" && <span className="pill">Starts at block {start.toLocaleString("en-US")}</span>}
+          {s.state === "upcoming" && <span className="pill border-amber-300/30 text-amber-200">Starts at block {start.toLocaleString("en-US")}</span>}
           {s.state === "running" && (
-            <span className="pill">
+            <span className="pill border-amber-300/30 text-amber-200">
               Day {s.day} of {s.days}
             </span>
           )}
-          {s.state === "ended" && <span className="pill">{s.final ? "Ended · final board" : "Ended · reading the last blocks"}</span>}
+          {s.state === "ended" && <span className="pill border-amber-300/30 text-amber-200">{s.final ? "Ended · final board" : "Ended · reading the last blocks"}</span>}
         </div>
-        <h2 className="display text-3xl sm:text-4xl text-white">
-          {s.days} days, ${r.top.reduce((a, b) => a + b, 0) + r.drawn * r.drawnPrize} in NOTUS
-        </h2>
+        <h2 className="display text-3xl sm:text-4xl text-white">{s.name}</h2>
+        <p className="font-mono text-[11px] tracking-widest uppercase text-zinc-500">
+          {s.days} days · ${r.top.reduce((a, b) => a + b, 0) + r.drawn * r.drawnPrize} in NOTUS · blocks {start.toLocaleString("en-US")} to{" "}
+          {end.toLocaleString("en-US")}
+        </p>
         <p className="max-w-2xl text-sm leading-relaxed text-zinc-400">
           {s.state === "upcoming" && (
             <>
@@ -105,7 +106,7 @@ export function SprintSection({ chainKey, quoteDecimals, quoteSymbol }: { chainK
 
       {address && s.state !== "upcoming" && (
         <div className="rounded-xl border border-white/10 p-4 sm:p-5 space-y-3">
-          <div className="label">Your Sprint</div>
+          <div className="label">Your event</div>
           {me ? (
             <>
               <div className="flex flex-wrap gap-x-8 gap-y-3">
@@ -124,7 +125,7 @@ export function SprintSection({ chainKey, quoteDecimals, quoteSymbol }: { chainK
               </p>
             </>
           ) : (
-            <p className="text-sm text-zinc-500">{mine.isPending ? "Reading your Sprint…" : "Nothing yet in this Sprint. Trade a coin you did not create to open your line."}</p>
+            <p className="text-sm text-zinc-500">{mine.isPending ? "Reading your line…" : "Nothing yet in this event. Trade a coin you did not create to open your line."}</p>
           )}
           {s.state === "running" && today && (
             <p className="text-sm text-zinc-400">
@@ -147,12 +148,12 @@ export function SprintSection({ chainKey, quoteDecimals, quoteSymbol }: { chainK
       <div className="space-y-3">
         <div className="flex items-baseline justify-between gap-4">
           <div className="label">
-            Sprint board · {s.wallets.toLocaleString("en-US")} wallets · {s.tickets.toLocaleString("en-US")} tickets
+            Event board · {s.wallets.toLocaleString("en-US")} wallets · {s.tickets.toLocaleString("en-US")} tickets
           </div>
           {s.updatedAt && <span className="font-mono text-[10px] tracking-widest uppercase text-zinc-600">updated {ago(s.updatedAt)}</span>}
         </div>
         {s.rows.length === 0 ? (
-          <p className="text-sm text-zinc-500">{s.state === "upcoming" ? "The board opens with the first trade after the start block." : "Nobody has traded in this Sprint yet."}</p>
+          <p className="text-sm text-zinc-500">{s.state === "upcoming" ? "The board opens with the first trade after the start block." : "Nobody has traded in this event yet."}</p>
         ) : (
           <div className="overflow-x-auto -mx-6 sm:mx-0">
             <table className="w-full min-w-[560px] text-sm">
