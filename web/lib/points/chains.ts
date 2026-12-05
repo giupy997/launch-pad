@@ -131,7 +131,10 @@ export const POINTS_CHAINS: Record<string, PointsChain> = {
     name: "Base",
     pad: "0x23231924281B34Bb28F10D854DB8D2DcBd7F78c5",
     deployBlock: 52_397_620n,
-    rpcs: [...KEYED_BASE, "https://mainnet.base.org", "https://base-rpc.publicnode.com", "https://base.drpc.org", "https://1rpc.io/base"],
+    // publicnode first among the public ones, as in the browser's list (lib/config.ts): from
+    // 2026-12 mainnet.base.org answers 429 to eth_getLogs, drpc's free plan takes 100 blocks
+    // a call and 1rpc 50, so with the keyed node out publicnode is the one that serves a scan
+    rpcs: [...KEYED_BASE, "https://base-rpc.publicnode.com", "https://mainnet.base.org", "https://base.drpc.org", "https://1rpc.io/base"],
     archive: KEYED_BASE,
     quoteDecimals: 8,
     quoteSymbol: "cbLTC",

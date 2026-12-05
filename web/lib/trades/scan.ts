@@ -121,17 +121,40 @@ function scanNodes(t: ScanTarget): Node[] {
 }
 
 // a node that answered "too many requests", or did not answer in time, sits
-// out for a moment: the next requests go to the others first
+// out for a moment: the next requests go to the others first. The moment
+// doubles each time the node refuses again without an answer in between, up
+// to a minute, and an answer brings it back to the first: a node that
+// refuses every request (mainnet.base.org, eth_getLogs, from 2026-12) was
+// asked again every four seconds, each time a trip lost out of a function's
+// ten seconds. A node that refuses the key itself (the month's quota spent,
+// an unpaid account, a key revoked) sits out five minutes: on 2026-12-05 the
+// keyed node of Base answered "monthly capacity limit exceeded" for three
+// days, every range of every scan went to it first, and the trades route
+// answered 503.
 const THROTTLE_COOLDOWN_MS = 4_000;
+const THROTTLE_COOLDOWN_MAX_MS = 60_000;
+const QUOTA_COOLDOWN_MS = 5 * 60_000;
 const PER_REQUEST_MS = 4_000; // one eth_getLogs on one node, under a deadline: a node that hangs gives way
 const throttledUntil = new Map<string, number>();
+const refusals = new Map<string, number>(); // refusals in a row, per node
 function nodesInOrder(set: Node[]): Node[] {
   const now = Date.now();
   const free = set.filter((n) => (throttledUntil.get(n.url) ?? 0) <= now);
   return free.length ? free : set;
 }
-function noteThrottle(n: Node) {
-  throttledUntil.set(n.url, Date.now() + THROTTLE_COOLDOWN_MS);
+/** how long a node sits out after its `nth` refusal in a row (from 1) */
+export function cooldownMs(nth: number, quota: boolean): number {
+  if (quota) return QUOTA_COOLDOWN_MS;
+  return Math.min(THROTTLE_COOLDOWN_MAX_MS, THROTTLE_COOLDOWN_MS * 2 ** Math.max(0, nth - 1));
+}
+function noteThrottle(n: Node, e?: unknown) {
+  const nth = (refusals.get(n.url) ?? 0) + 1;
+  refusals.set(n.url, nth);
+  throttledUntil.set(n.url, Date.now() + cooldownMs(nth, e !== undefined && isQuota(e)));
+}
+/** an answer: the node's next refusal is its first again */
+function noteAnswer(n: Node) {
+  if (refusals.has(n.url)) refusals.delete(n.url);
 }
 
 /** a node's host alone: a keyed node's key lives in its path, and never leaves with a log or an answer */
@@ -164,11 +187,13 @@ async function firstNode<T>(set: Node[], fn: (c: PublicClient) => Promise<T>, pe
     if (left <= 0) break;
     const ms = Math.min(perNodeMs ?? Infinity, left);
     try {
-      return await (ms === Infinity ? fn(n.client) : inTime(fn(n.client), ms));
+      const got = await (ms === Infinity ? fn(n.client) : inTime(fn(n.client), ms));
+      noteAnswer(n);
+      return got;
     } catch (e) {
       last = e;
       noteError(n.url, e);
-      if (isThrottle(e) || isSlow(e)) noteThrottle(n);
+      if (isThrottle(e) || isSlow(e) || isQuota(e)) noteThrottle(n, e);
     }
   }
   throw last;
@@ -281,9 +306,18 @@ function errorText(e: unknown): string {
   const err = e as { message?: string; details?: string; shortMessage?: string; cause?: { message?: string } };
   return `${err?.shortMessage ?? ""} ${err?.message ?? ""} ${err?.details ?? ""} ${err?.cause?.message ?? ""}`.toLowerCase();
 }
-function isThrottle(e: unknown): boolean {
-  const t = errorText(e);
-  return t.includes("status: 429") || t.includes("too many requests") || t.includes("rate limit") || t.includes("rate-limit");
+/** "slow down": mainnet.base.org says "request limit reached", with no status in the text */
+export function isThrottle(e: unknown): boolean {
+  const t = typeof e === "string" ? e.toLowerCase() : errorText(e);
+  return (
+    t.includes("status: 429") || t.includes("too many requests") || t.includes("rate limit") || t.includes("rate-limit") || t.includes("request limit reached")
+  );
+}
+/** a refusal of the key, not of the request: the plan's quota spent, the account unpaid, the
+ *  key unknown. The node will say the same to the next request, and for a long while. */
+export function isQuota(e: unknown): boolean {
+  const t = typeof e === "string" ? e.toLowerCase() : errorText(e);
+  return /capacity limit|quota|must be authenticated|unauthorized|invalid api key|payment required|status: 40[123]\b/.test(t);
 }
 /** a node that did not answer in time (ours or viem's timeout) */
 function isSlow(e: unknown): boolean {
@@ -303,6 +337,14 @@ function capNamed(e: unknown): bigint | null {
   if (!m) return null;
   const v = BigInt((m[1] ?? m[2] ?? m[3] ?? m[4]).replace(/,/g, ""));
   return v >= MIN_CHUNK ? v : null;
+}
+/** a refusal that names a cap too small to scan with ("limited to 0 - 50 blocks range",
+ *  "ranges over 100 blocks are not supported on free plan"): the node is of no use to a scan
+ *  of thousands of blocks, and the range is not cut for the others on its account */
+export function isTinyCap(e: unknown): boolean {
+  const t = typeof e === "string" ? e.toLowerCase() : errorText(e);
+  const m = t.match(/limited to (?:0 ?- ?)?([\d,]+) blocks?|ranges? over ([\d,]+) blocks?/);
+  return m !== null && BigInt((m[1] ?? m[2]).replace(/,/g, "")) < MIN_CHUNK;
 }
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -359,13 +401,16 @@ async function getLogsAdaptive(
             }) as Promise<RpcLog[]>;
             // under a deadline no one node gets all the time left: one that hangs gives way to the next
             const got = await (deadline === undefined ? req : inTime(req, Math.min(left(), PER_REQUEST_MS)));
+            noteAnswer(n);
             logs.push(...got);
             ok.push(r);
             settled = true;
             break;
           } catch (e) {
             noteError(n.url, e);
-            if (isThrottle(e) || isSlow(e)) noteThrottle(n);
+            if (isThrottle(e) || isSlow(e) || isQuota(e)) noteThrottle(n, e);
+            // asked again only for a range of the smallest size, which a scan rarely cuts to
+            else if (isTinyCap(e)) learnChunk(t, n.url, MIN_CHUNK);
             else if (isRangeError(e)) {
               tooBig = true;
               const c = capNamed(e);
@@ -583,12 +628,15 @@ export async function scanLogsWide(
         }) as Promise<RpcLog[]>,
         Math.min(left, perNode)
       );
-      if (Array.isArray(got)) return got;
+      if (Array.isArray(got)) {
+        noteAnswer(n);
+        return got;
+      }
       noteError(n.url, new Error(`eth_getLogs answered ${typeof got}`));
     } catch (e) {
       noteError(n.url, e);
       // a wide read that ran out of its short time is no mark against the node: it is not benched for it
-      if (isThrottle(e)) noteThrottle(n);
+      if (isThrottle(e) || isQuota(e)) noteThrottle(n, e);
       else if (isRangeError(e)) {
         // learned only when sure: the cap the node named, or a refusal of a span it was believed to take.
         // A wide span refused without a figure says nothing about the node's real cap.

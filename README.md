@@ -201,7 +201,16 @@ contracts ran before Base, and what the project was before the contracts:
     rations by IP and takes 500 blocks a call, publicnode only recent
     blocks), so without it a scan over old blocks can stall for good. The
     cap one node takes per `eth_getLogs` is learned per node, and a long
-    span is tried in one request before being cut into ranges.
+    span is tried in one request before being cut into ranges. A node that
+    refuses sits out, longer each time it refuses again (4 s to a minute),
+    and five minutes when it refuses the key itself: on 2026-12-05 the keyed
+    node answered "monthly capacity limit exceeded" over an unpaid invoice,
+    every range still went to it first, and the trades of Base answered 503.
+    With the keyed node out the scan now falls to publicnode, the one public
+    node of Base that still serves a scan (mainnet.base.org answers 429 to
+    `eth_getLogs`, drpc's free plan takes 100 blocks a call, 1rpc 50), and
+    reads Notus's 500,000 blocks in four to five seconds. Two keyed nodes in
+    `BASE_RPC_URLS`, from two providers, remove the single point.
   - `/api/health`: one answer for an uptime monitor, 200 while Base's nodes
     and the Blobs store answer, 503 otherwise, with every check's result (the
     testnet's nodes and the points service are reported, not decisive)

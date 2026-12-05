@@ -10,7 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { encodeAbiParameters, encodeEventTopics, numberToHex, parseAbiItem, toFunctionSelector } from "viem";
-import { packTrades, scanTrades, unpackTrades, type PackedTrade, type PoolRef, type ScanTarget, type Trade } from "./scan.ts";
+import { cooldownMs, isQuota, isThrottle, isTinyCap, packTrades, scanTrades, unpackTrades, type PackedTrade, type PoolRef, type ScanTarget, type Trade } from "./scan.ts";
 
 const PAD = "0x000000000000000000000000000000000000ad00" as const;
 const MIGRATOR = "0x00000000000000000000000000000000000000a1" as const;
@@ -221,4 +221,52 @@ test("the packed form carries the kind, and reads the form before it", () => {
   // nine elements, as the edge may still hold them: no kind
   const old = packed[0].slice(0, 9) as PackedTrade;
   assert.equal("kind" in unpackTrades([old])[0], false);
+});
+
+test("a node's refusals are told apart: the key's, a burst's, a cap too small to scan with", () => {
+  // the texts the nodes of Base gave on 2026-12-05
+  const quota = "RPC Request failed. Details: Monthly capacity limit exceeded. Visit the dashboard to upgrade your scaling policy.";
+  const burst = "Your app has exceeded its compute units per second capacity. Status: 429";
+  assert.equal(isQuota(quota), true);
+  assert.equal(isQuota("HTTP request failed. Status: 401 Details: Must be authenticated!"), true);
+  assert.equal(isQuota(burst), false);
+  assert.equal(isThrottle(burst), true);
+  assert.equal(isThrottle("RPC Request failed. Details: request limit reached"), true);
+  assert.equal(isTinyCap("eth_getLogs is limited to 0 - 50 blocks range"), true);
+  assert.equal(isTinyCap("ranges over 100 blocks are not supported on free plan"), true);
+  // a cap a scan can work with is a range to cut, not a node to leave
+  assert.equal(isTinyCap("eth_getLogs is limited to a 2,000 range"), false);
+  assert.equal(isTinyCap("ranges over 10000 blocks are not supported"), false);
+});
+
+test("a node sits out longer each time it refuses again, a minute at most, and five for its key", () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 9].map((n) => cooldownMs(n, false)), [4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+  assert.equal(cooldownMs(1, true), 300_000);
+});
+
+test("a keyed node whose quota is spent is asked once, and the scan is served by the next", async () => {
+  let keyedAsked = 0;
+  const keyed = createServer((_req, res) => {
+    keyedAsked++;
+    res.writeHead(429, { "content-type": "application/json" });
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: 429, message: "Monthly capacity limit exceeded." } }));
+  });
+  await new Promise<void>((r) => keyed.listen(0, "127.0.0.1", r));
+  const address = keyed.address();
+  const keyedUrl = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+  const calls = { getLogs: 0, call: 0 };
+  const node = await fakeNode(swaps, calls);
+  try {
+    const t: ScanTarget = { chainId: 990_077, urls: [keyedUrl, node.url], chunk: 1_000n };
+    const got = await scanTrades(t, PAD, TOKEN, 1n, 10_000n, [{ token: TOKEN, pair: PAIR, tokenIsZero: true, migrator: MIGRATOR }], 2);
+    assert.equal(got.trades.length, swaps.length);
+    assert.equal(got.last, 10_000n);
+    // the ranges went to the second node; the first heard a couple before it sat out (two
+    // requests are in flight at once), not one a range
+    assert.ok(keyedAsked <= 4, `the keyed node was asked ${keyedAsked} times`);
+    assert.ok(calls.getLogs >= 10);
+  } finally {
+    keyed.close();
+    node.server.close();
+  }
 });
