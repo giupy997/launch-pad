@@ -26,6 +26,19 @@ function cookieChainId(): number | undefined {
   }
 }
 
+/** False while React hydrates the server's HTML, true from the render after. A page under a
+ *  loading boundary is hydrated late, after the query cache has been restored from the
+ *  browser's storage (app/providers.tsx): on a second visit its first render already had the
+ *  coin's data, the server's HTML was the skeleton, and React threw the tree away and built
+ *  it again (error 418). A page that waits for this renders what the server did first. */
+export function useHydrated(): boolean {
+  return useSyncExternalStore(
+    subscribeNever,
+    () => true,
+    () => false
+  );
+}
+
 /** The app chain currently selected (the default chain when none is). */
 export function useAppChain(): AppChain {
   const wagmiId = useChainId();

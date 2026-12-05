@@ -18,6 +18,7 @@ import {
   RETRY_MS,
   chainAnswered,
   usePadVersion,
+  useHydrated,
 } from "@/lib/hooks";
 import type { PadVersion } from "@/lib/abi";
 import { BLOCK_SECONDS, PRE_IPO_DISCLAIMER, isHiddenToken, isOfficialToken } from "@/lib/config";
@@ -95,8 +96,10 @@ export function TokenPage({ address }: { address: string }) {
   const holdersQ = useHolders(chain.id, token);
   const now = useNow(60_000);
   const isLoading = staticsLoading || dynLoading;
+  // the skeleton while hydrating, whatever the restored cache holds: the server's HTML is the skeleton
+  const hydrated = useHydrated();
 
-  if (isLoading || !statics || !dyn)
+  if (!hydrated || isLoading || !statics || !dyn)
     return (
       <div className="grid gap-8 lg:grid-cols-[1fr_360px] animate-pulse">
         <div className="space-y-6">
