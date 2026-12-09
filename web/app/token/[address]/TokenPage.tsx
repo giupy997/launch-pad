@@ -36,6 +36,7 @@ import { CreatorPanel } from "@/components/CreatorPanel";
 import { CashbackCard } from "@/components/CashbackCard";
 import { MigrationNotice } from "@/components/MigrationNotice";
 import { FeePanel } from "@/components/FeePanel";
+import { TokenSkeleton } from "@/components/TokenSkeleton";
 import { parseFeeConfig, paysRewards, NO_TAX, treasuryPct, treasuryPctV11 } from "@/lib/curve";
 import { useLtcPrice, fmtQuoteMoney, fmtQuoteMoneyNum, fmtUsd, isLtcQuote } from "@/lib/price";
 import { poolMarketCapOf, poolPriceOf, usePool } from "@/lib/pool";
@@ -99,27 +100,7 @@ export function TokenPage({ address }: { address: string }) {
   // the skeleton while hydrating, whatever the restored cache holds: the server's HTML is the skeleton
   const hydrated = useHydrated();
 
-  if (!hydrated || isLoading || !statics || !dyn)
-    return (
-      <div className="grid gap-8 lg:grid-cols-[1fr_360px] animate-pulse">
-        <div className="space-y-6">
-          <div className="flex gap-4">
-            <div className="w-[72px] h-[72px] rounded-lg bg-zinc-900" />
-            <div className="space-y-2 pt-2">
-              <div className="h-5 w-40 rounded bg-white/[0.06]" />
-              <div className="h-3 w-24 rounded bg-white/[0.06]" />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-16 rounded-lg bg-zinc-900" />
-            ))}
-          </div>
-          <div className="h-40 rounded-xl bg-zinc-900" />
-        </div>
-        <div className="h-64 rounded-xl bg-zinc-900" />
-      </div>
-    );
+  if (!hydrated || isLoading || !statics || !dyn) return <TokenSkeleton />;
 
   const [nameR, symbolR, feeModeR, feesR, feeBpsR, creatorShareR, holderShareR] = statics;
   const [curveR, metaR, burnPotR, liqPotR, burnedR] = dyn;

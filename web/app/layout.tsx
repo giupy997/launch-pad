@@ -76,7 +76,9 @@ export default function RootLayout({
             <div className="divider" />
           </header>
           <WalletRpcNotice />
-          <main className="mx-auto max-w-6xl px-4 sm:px-5 py-8 md:py-12 pb-28 md:pb-14">{children}</main>
+          {/* a screen tall at least: a page still on its skeleton is short, and the footer stood in view
+              under it until the content came and threw it out (a layout shift of 0.27 on a coin's page) */}
+          <main className="mx-auto min-h-screen max-w-6xl px-4 sm:px-5 py-8 md:py-12 pb-28 md:pb-14">{children}</main>
           <footer className="mt-10 border-t border-white/[0.06]">
             <div className="mx-auto max-w-6xl px-4 sm:px-5 py-10 mb-16 md:mb-0 grid gap-6 md:grid-cols-[1fr_2fr]">
               <div className="space-y-2">

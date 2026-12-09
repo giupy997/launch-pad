@@ -101,12 +101,19 @@ export function ExploreView({
 
   return (
     <div className="space-y-10">
-      {king && (
+      {king ? (
         <section className="grid gap-4 lg:grid-cols-[1fr_360px]">
           <KingOfTheHill coin={king.coin} usd={usd} holders={king.holders} holdersPartial={king.holdersPartial} points={king.points} />
           <Contenders coins={contenders} usd={usd} />
         </section>
-      )}
+      ) : loading ? (
+        // the section's place while the list is read: without it the section came in above a list
+        // already on screen and pushed it down some four hundred pixels (a layout shift of 0.13)
+        <section aria-hidden className="grid gap-4 lg:grid-cols-[1fr_360px]">
+          <div className="card h-[357px] animate-pulse lg:h-[406px]" />
+          <div className="card h-[398px] animate-pulse lg:h-[406px]" />
+        </section>
+      ) : null}
       <section className="space-y-5">
         <ExploreControls
           tab={tab}
