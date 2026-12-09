@@ -36,7 +36,7 @@ import { CreatorPanel } from "@/components/CreatorPanel";
 import { CashbackCard } from "@/components/CashbackCard";
 import { MigrationNotice } from "@/components/MigrationNotice";
 import { FeePanel } from "@/components/FeePanel";
-import { parseFeeConfig, NO_TAX, treasuryPct, treasuryPctV11 } from "@/lib/curve";
+import { parseFeeConfig, paysRewards, NO_TAX, treasuryPct, treasuryPctV11 } from "@/lib/curve";
 import { useLtcPrice, fmtQuoteMoney, fmtQuoteMoneyNum, fmtUsd, isLtcQuote } from "@/lib/price";
 import { poolMarketCapOf, poolPriceOf, usePool } from "@/lib/pool";
 import { useHolders } from "@/lib/holders";
@@ -143,6 +143,8 @@ export function TokenPage({ address }: { address: string }) {
   const taxKnown = version === 12 ? hasFees : chainAnswered(feesR);
   // the rate the coin trades at and the treasury's cut of it: on v12 both are the coin's own
   // (feeConfig's seventh field, whole to the treasury); on v11 the pad's fee, less the pot's share
+  // the Rewards mark and the cashback card only where holders earn something (lib/curve.ts)
+  const rewards = paysRewards(version, feesToHolders, taxKnown ? fees : undefined);
   const platformFeeBps = !feesKnown ? undefined : version === 12 ? BigInt(fees.platformBps) : padFeeBps;
   const [creatorShareBps, holderShareBps] = [read(creatorShareR), read(holderShareR)];
   const treasury =
@@ -212,7 +214,7 @@ export function TokenPage({ address }: { address: string }) {
           logoURI={meta.logoURI}
           description={meta.description || undefined}
           disclaimer={q.synthetic || isPreMarket ? PRE_IPO_DISCLAIMER : null}
-          badges={{ official: isOfficialToken(chain.id, token), graduated: curve.graduated, preMarket: isPreMarket, rewards: feesToHolders, live: !!meta.livestream, preIpoQuote: q.preIpo }}
+          badges={{ official: isOfficialToken(chain.id, token), graduated: curve.graduated, preMarket: isPreMarket, rewards, live: !!meta.livestream, preIpoQuote: q.preIpo }}
           creator={curve.creator}
           launched={launched}
           quote={{ symbol: q.symbol, decimals: q.decimals, logo: isLtcQuote(q.symbol) ? "/chains/litecoin.svg" : undefined }}
@@ -314,7 +316,7 @@ export function TokenPage({ address }: { address: string }) {
             graduated={curve.graduated}
           />
         )}
-        {feesToHolders && (
+        {rewards && (
           <CashbackCard token={token} quoteSymbol={q.symbol} quoteDecimals={q.decimals} />
         )}
         {/* only on metadata read from the chain: updateMetadata rewrites the whole record, and the empty

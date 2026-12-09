@@ -251,7 +251,13 @@ contracts ran before Base, and what the project was before the contracts:
   fixed it: creator / holders (cashback) / buyback-and-burn / liquidity,
   on the curve and on the pool. A coin created with the plain `createToken`
   has no tax, so nothing but the launchpad's fee is taken on it
-  (`feesToHolders` only names whom a tax would go to)
+  (`feesToHolders` only names whom a tax would go to). The same holds for
+  a coin created with `createTokenWithFees` and no tax either way: its
+  split is of nothing. The site marks a coin "Rewards" and shows its
+  cashback card only where a holders' share meets a tax (`paysRewards` in
+  `web/lib/curve.ts`), and the create form sends a coin with no tax with
+  no holders' share, so that the pad's `feesToHolders` does not answer
+  true for it
 - Buyback-and-burn: the burn pot buys the coin on its curve (a fee-free buy
   that raises the price and the reserve) or, once graduated, on its pool
   through the migrator, and burns what it gets — a slice at a time (half

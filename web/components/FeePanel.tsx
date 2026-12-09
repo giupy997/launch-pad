@@ -45,6 +45,9 @@ export function FeePanel({
   const { writeContract, data: hash, isPending, error, reset } = useWriteContract();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash, chainId: chain.id });
   const parts = splitParts(fees);
+  const taxed = fees.buyTaxBps + fees.sellTaxBps > 0;
+  // whether the split's shares are of something: of the coin's tax on v12, of the pad's pot too on v11
+  const shares = taxed || !v12;
   const burnedPct = Number((burned * 10_000n) / TOTAL_SUPPLY) / 100;
   // a burn needs somewhere to buy: the curve, or a pool the migrator seeded; and a coin fully delivered.
   // Read on the app chain, as every read here: wagmi would otherwise ask the wallet's
@@ -87,7 +90,8 @@ export function FeePanel({
       <div className="font-mono text-[10px] tracking-widest uppercase text-zinc-500">Fees</div>
       <div className="font-mono text-xs text-zinc-300">{v12 ? `${rate} launchpad fee · ${feesLine(fees)}` : feesLine(fees)}</div>
       <div className="space-y-1.5">
-        {parts.map((p) => (
+        {/* a split is of the coin's tax: on v12 a coin with none has nothing to split, and no bars */}
+        {shares && parts.map((p) => (
           <div key={p.key} className="flex items-center gap-3 text-xs">
             <span className="w-28 text-zinc-500 capitalize">{p.label}</span>
             <span className="flex-1 h-1.5 rounded bg-white/[0.06] overflow-hidden">
@@ -98,7 +102,9 @@ export function FeePanel({
         ))}
         <p className="text-[11px] text-zinc-600">
           {v12
-            ? `The launchpad's ${rate} goes whole to the treasury on every trade, on the curve and on the pool; the coin's tax is split as above.`
+            ? taxed
+              ? `The launchpad's ${rate} goes whole to the treasury on every trade, on the curve and on the pool; the coin's tax is split as above.`
+              : `This coin has no tax of its own: a trade pays the launchpad's ${rate} alone, whole to the treasury, on the curve and on the pool. Nothing goes to its creator, its holders, a burn or liquidity.`
             : `Of every trade, ${treasury} goes to the treasury; the rest of the fee is split as above.`}
         </p>
       </div>
@@ -145,7 +151,7 @@ export function FeePanel({
         </div>
       )}
 
-      {(fees.burnBps > 0 || burnPot > 0n) && (
+      {((shares && fees.burnBps > 0) || burnPot > 0n) && (
         <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
           <div>
             <div className="text-xs text-zinc-500">Buyback pot</div>
@@ -168,7 +174,7 @@ export function FeePanel({
           </button>
         </div>
       )}
-      {(fees.liquidityBps > 0 || liquidityPot > 0n) && !graduated && (
+      {((shares && fees.liquidityBps > 0) || liquidityPot > 0n) && !graduated && (
         <div className="border-t border-white/[0.06] pt-3">
           <div className="text-xs text-zinc-500">Liquidity pot · joins the pool at graduation</div>
           <div className="font-mono text-sm text-white">
@@ -177,7 +183,7 @@ export function FeePanel({
         </div>
       )}
       {/* after graduation the quote pot is in the pool; on v12 the share goes on, in coins, pool side at each harvest */}
-      {harvesting && fees.liquidityBps > 0 && (
+      {harvesting && shares && fees.liquidityBps > 0 && (
         <div className="border-t border-white/[0.06] pt-3">
           <div className="text-xs text-zinc-500">Liquidity share · deepens the pool at each harvest</div>
           <div className="font-mono text-sm text-white">

@@ -22,6 +22,18 @@ export type FeeConfig = {
 /** The fee configuration of a coin before taxes existed, or of one that set none. */
 export const NO_TAX: FeeConfig = { buyTaxBps: 0, sellTaxBps: 0, creatorBps: 10_000, holdersBps: 0, burnBps: 0, liquidityBps: 0, platformBps: 0 };
 
+/** Whether a coin's holders earn anything: a holders' share is a share of something. On v12
+ *  the only pot is the coin's own tax (the launchpad's fee goes whole to the treasury), and a
+ *  coin's tax is fixed at creation: with none on either side the share is of nothing, for
+ *  good, and the page promises no rewards (Neptune on Base: no tax, 40% "to holders", a
+ *  Rewards badge). On v11 the pad's own fee leaves a pot the holders share, tax or no tax.
+ *  `tax` undefined: not read yet, which on v12 is "not known to pay". */
+export function paysRewards(version: 11 | 12, holdersShare: boolean, tax: { buyTaxBps: number; sellTaxBps: number } | undefined): boolean {
+  if (!holdersShare) return false;
+  if (version !== 12) return true;
+  return tax !== undefined && tax.buyTaxBps + tax.sellTaxBps > 0;
+}
+
 /** feeConfig(token) as wagmi returns it: six uint16 in order on v11, seven on
  *  v12. A six-field answer takes `fallbackPlatformBps`, the pad's feeBps()
  *  (its meaning differs there: the treasury got a share of it, see

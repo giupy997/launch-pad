@@ -44,6 +44,8 @@ export function FeeSplitEditor({
   // the copy follows the pad's generation: on v12 the launchpad's fee leaves no pot and the liquidity share also deepens the pool at each harvest
   const version = usePadVersion();
   const total = splitTotal(split);
+  // on v12 the split is of the coin's tax alone: with none on either side there is nothing to split
+  const noTax = version === 12 && buyTax === 0 && sellTax === 0;
   const clampPct = (v: number, max: number) => Math.max(0, Math.min(max, Math.round(v * 2) / 2));
 
   function setShare(key: keyof SplitPct, value: number) {
@@ -100,12 +102,19 @@ export function FeeSplitEditor({
         })}
       </div>
 
-      <p className="text-[11px] text-zinc-500">
+      {noTax && (
+        <p className="rounded-lg border border-white/10 px-3 py-2 text-[11px] text-zinc-400">
+          No tax set: there is nothing to split, and the coin will show no rewards. Set a buy or a sell tax above to share it
+          between you, your holders, a burn and liquidity.
+        </p>
+      )}
+      <p className={`text-[11px] text-zinc-500 ${noTax ? "opacity-40" : ""}`}>
         Each share stops where the others leave off. They must total 100% to launch —{" "}
         {version === 12 ? "of your whole tax; the launchpad's fee is apart, whole to the treasury." : "of the 0.8% pot the platform fee leaves and of your whole tax."}
       </p>
 
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_180px] gap-6 items-center">
+      {/* with no tax on v12 the shares are of nothing: shown, not editable */}
+      <div className={`grid grid-cols-1 md:grid-cols-[1fr_180px] gap-6 items-center ${noTax ? "pointer-events-none opacity-40" : ""}`} aria-disabled={noTax} inert={noTax}>
         <div className="space-y-4">
           {SPLIT_KEYS.map((key) => {
             const max = 100 - (total - split[key]);

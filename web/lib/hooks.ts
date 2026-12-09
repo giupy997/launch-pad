@@ -6,6 +6,7 @@ import { parseAbi, type Abi } from "viem";
 import { cookieToInitialState, useChainId, useConfig, useReadContract } from "wagmi";
 import { hashFn, readContractsQueryOptions } from "wagmi/query";
 import { launchpadAbi, launchTokenAbi, padAbiFor, type PadVersion } from "./abi";
+import { parseFeeConfig, paysRewards } from "./curve";
 import { APP_CHAINS, DEFAULT_CHAIN, LAUNCHPAD_ADDRESS, PAD_VERSION, QUOTE_ASSETS, VISIBLE_CHAINS, config, isHiddenToken } from "./config";
 
 /** Any chain the app is wired for (the pages still special-case Robinhood's assets). */
@@ -38,6 +39,9 @@ export function useHydrated(): boolean {
     () => false
   );
 }
+
+/** the reads a card's group makes per coin, once a session: name, symbol, feesToHolders, transferable, feeConfig */
+const STATIC_READS = 5;
 
 /** The app chain currently selected (the default chain when none is). */
 export function useAppChain(): AppChain {
@@ -114,6 +118,8 @@ export type TokenInfo = {
   curve: CurveInfo;
   meta: TokenMeta;
   feesToHolders: boolean;
+  /** whether holders earn cashback on it: a holders' share of a pot that exists (lib/curve.ts, paysRewards) */
+  rewards: boolean;
   /** Notus pre-market: a pair asset, never listed as a token to buy. Read
    *  on-chain (only v11's createPreMarket made transferable tokens), so hiding
    *  them never depends on the web config being up to date. v12 tokens have
@@ -300,6 +306,7 @@ export function useTokens(chainIdOverride?: number, opts: { warm?: boolean } = {
   const padSafe = (pad ?? ZERO_ADDRESS) as `0x${string}`;
   const warm = opts.warm === true;
   const wagmiConfig = useConfig();
+  const version: PadVersion = PAD_VERSION[chainId] ?? 11;
 
   const { data: count, isError: countError } = useReadContract({
     address: pad,
@@ -366,6 +373,8 @@ export function useTokens(chainIdOverride?: number, opts: { warm?: boolean } = {
         { address: padSafe, abi: launchpadAbi as Abi, functionName: "feesToHolders", args: [t], chainId },
         // reverts on tokens from launchpads older than v7.3 and on v12's — treated as false
         { address: t, abi: transferableAbi as Abi, functionName: "transferable", chainId },
+        // the coin's tax, for the Rewards mark: on v12 a holders' share of no tax pays nothing
+        { address: padSafe, abi: padAbiFor(version) as Abi, functionName: "feeConfig", args: [t], chainId },
       ]);
       return {
         ...readContractsQueryOptions(wagmiConfig, { contracts, chainId }),
@@ -423,13 +432,14 @@ export function useTokens(chainIdOverride?: number, opts: { warm?: boolean } = {
       if (!addrs?.length || !statics || !curves) continue;
       // a previous answer may be shorter than the group it stands in for (a coin
       // just created): the coins it covers show now, the new one once read
-      const covered = Math.min(addrs.length, Math.floor(statics.length / 4), curves.length);
+      const covered = Math.min(addrs.length, Math.floor(statics.length / STATIC_READS), curves.length);
       const group: TokenInfo[] = [];
       for (let k = 0; k < covered; k++) {
-        const name = statics[k * 4];
-        const symbol = statics[k * 4 + 1];
-        const feesToHolders = statics[k * 4 + 2];
-        const transferable = statics[k * 4 + 3];
+        const name = statics[k * STATIC_READS];
+        const symbol = statics[k * STATIC_READS + 1];
+        const feesToHolders = statics[k * STATIC_READS + 2];
+        const transferable = statics[k * STATIC_READS + 3];
+        const feeConfig = statics[k * STATIC_READS + 4];
         const curve = curves[k];
         const meta = metas?.[k];
         if (name?.status !== "success" || symbol?.status !== "success" || curve?.status !== "success") continue;
@@ -443,6 +453,11 @@ export function useTokens(chainIdOverride?: number, opts: { warm?: boolean } = {
               ? parseMeta(meta.result)
               : { logoURI: "", website: "", twitter: "", telegram: "", livestream: "", description: "" },
           feesToHolders: feesToHolders?.status === "success" ? (feesToHolders.result as boolean) : false,
+          rewards: paysRewards(
+            version,
+            feesToHolders?.status === "success" && (feesToHolders.result as boolean),
+            feeConfig?.status === "success" ? parseFeeConfig(feeConfig.result, 0) : undefined
+          ),
           isPreMarket: transferable?.status === "success" ? (transferable.result as boolean) : false,
         });
       }

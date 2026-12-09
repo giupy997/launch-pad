@@ -155,8 +155,13 @@ export function CreateTokenForm() {
   const platformPct = platformFeeBps === undefined ? "…" : `${(Number(platformFeeBps) / 100).toString()}%`;
   const buyTaxBps = customFees ? Math.round(buyTax * 100) : 0;
   const sellTaxBps = customFees ? Math.round(sellTax * 100) : 0;
-  const holdersOn = customFees ? split.holders > 0 : feesToHolders;
-  const splitOk = !customFees || splitTotal(split) === 100;
+  // on v12 the split is of the coin's tax alone: a coin launched with no tax has nothing to
+  // split, and is created with the whole of that nothing to its creator, so that the pad does
+  // not answer feesToHolders for a coin that will never pay one (Neptune on Base did)
+  const noTax = version === 12 && buyTaxBps === 0 && sellTaxBps === 0;
+  const sent: SplitPct = noTax ? { creator: 100, holders: 0, burn: 0, liquidity: 0 } : split;
+  const holdersOn = customFees ? !noTax && split.holders > 0 : feesToHolders;
+  const splitOk = !customFees || noTax || splitTotal(split) === 100;
   const splitText = customFees
     ? (
         [
@@ -329,9 +334,11 @@ export function CreateTokenForm() {
     }
   }
 
+  const sending = useRef(false);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (closed || !splitOk || devBuyWaiting) return;
+    // one coin a form: a second press after the launch made a second coin of the same name
+    if (closed || !splitOk || devBuyWaiting || created || sending.current) return;
     const meta = {
       logoURI: logoURI.trim(),
       website: website.trim(),
@@ -349,7 +356,10 @@ export function CreateTokenForm() {
       // the guard would refuse the batch rather than buy that coin
       reset();
       resetCalls();
-      const { data: nonce } = await refetchNonce();
+      // the nonce is awaited before the wallet opens and callsPending says so: a second press
+      // in that gap would send a second batch
+      sending.current = true;
+      const { data: nonce } = await refetchNonce().finally(() => (sending.current = false));
       if (nonce === undefined) return;
       const token = predictedToken(factory, nonce);
       sendCalls({
@@ -363,10 +373,10 @@ export function CreateTokenForm() {
           fees: {
             buyTaxBps,
             sellTaxBps,
-            creatorBps: split.creator * 100,
-            holdersBps: split.holders * 100,
-            burnBps: split.burn * 100,
-            liquidityBps: split.liquidity * 100,
+            creatorBps: sent.creator * 100,
+            holdersBps: sent.holders * 100,
+            burnBps: sent.burn * 100,
+            liquidityBps: sent.liquidity * 100,
             platformBps: 0,
           },
           devBuy,
@@ -392,10 +402,10 @@ export function CreateTokenForm() {
           {
             buyTaxBps,
             sellTaxBps,
-            creatorBps: split.creator * 100,
-            holdersBps: split.holders * 100,
-            burnBps: split.burn * 100,
-            liquidityBps: split.liquidity * 100,
+            creatorBps: sent.creator * 100,
+            holdersBps: sent.holders * 100,
+            burnBps: sent.burn * 100,
+            liquidityBps: sent.liquidity * 100,
             platformBps: 0, // v12 ignores it and stamps the pad's own feeBps on the coin; v11's tuple has no such field
           },
         ],
@@ -663,7 +673,13 @@ export function CreateTokenForm() {
         <div className="rounded-lg border border-white/10 px-4 py-3 font-mono text-[11px] tracking-wide text-zinc-400 uppercase">
           {version === 12 ? (
             <>
-              {platformPct} launchpad fee · {feesLine({ buyTaxBps, sellTaxBps })} → <span className="text-white">{splitText}</span>
+              {platformPct} launchpad fee · {feesLine({ buyTaxBps, sellTaxBps })}
+              {!noTax && (
+                <>
+                  {" "}
+                  → <span className="text-white">{splitText}</span>
+                </>
+              )}
             </>
           ) : (
             <>
@@ -675,7 +691,7 @@ export function CreateTokenForm() {
         <button
           type="submit"
           disabled={
-            !deployed || closed || !feeUiReady || !splitOk || !isConnected || isPending || isConfirming || callsPending || callsConfirming || devBuyWaiting
+            !deployed || closed || !feeUiReady || !splitOk || !isConnected || isPending || isConfirming || callsPending || callsConfirming || devBuyWaiting || !!created
           }
           className="btn-primary w-full py-3"
         >
@@ -683,6 +699,8 @@ export function CreateTokenForm() {
             ? "Not deployed on this chain"
             : closed
               ? `Closed: moving to ${target}`
+            : created
+              ? "Token created ✓"
             : !splitOk
               ? `Split must total 100% (${splitTotal(split)}% now)`
             : !isConnected
@@ -753,6 +771,8 @@ export function CreateTokenForm() {
               <a href={`${explorer}/tx/${created.hash}`} target="_blank" className="underline">
                 View transaction
               </a>
+              {/* the way back to a form that launches: the name and the ticker go, so the next
+                  press cannot make the same coin again */}
               <button
                 type="button"
                 onClick={() => {
@@ -760,10 +780,12 @@ export function CreateTokenForm() {
                   resetCalls();
                   resetDevBuy();
                   setPendingDevBuy(null);
+                  setName("");
+                  setSymbol("");
                 }}
                 className="text-zinc-600 underline ml-3"
               >
-                dismiss
+                create another coin
               </button>
             </p>
           </div>
@@ -810,7 +832,7 @@ export function CreateTokenForm() {
 
           <div className="divide-y divide-white/[0.06] font-mono text-xs">
             <Row k="Fees" v={version === 12 ? `${platformPct} launchpad fee · ${feesLine({ buyTaxBps, sellTaxBps })}` : feesLine({ buyTaxBps, sellTaxBps })} />
-            <Row k="Fee split" v={version === 12 ? `${splitText} · ${platformPct} treasury` : `${splitText} · ${treasury} treasury`} strong />
+            <Row k="Fee split" v={noTax ? `No tax to split · ${platformPct} treasury` : version === 12 ? `${splitText} · ${platformPct} treasury` : `${splitText} · ${treasury} treasury`} strong />
             <Row k="Holders earn" v={holdersOn ? `Cashback in ${quote.symbol}` : "—"} />
             <Row k="Supply" v="1B fixed" />
             <Row
