@@ -151,7 +151,9 @@ contracts ran before Base, and what the project was before the contracts:
     idle, every fifteen seconds at most, and when the page is put away. The
     other chain's list is read ahead of a switch only while it is short
     (200 coins): Liteforge's 1,496, read from the Base home on every visit,
-    were nine megabytes of answers and a kept cache of 9.8 MB
+    were nine megabytes of answers and a kept cache of 9.8 MB. The chain
+    last chosen is wagmi's cookie, kept as the browser left it across the
+    creation of the config (`web/lib/config.ts`)
   - `/create`: token creation with logo (1:1) and social links, a searchable
     pair picker over all 64 quote assets (grouped Pre-IPO / ETFs & commodities
     / Stocks, with official logos) and the irrevocable fee-destination choice;

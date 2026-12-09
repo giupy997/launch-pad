@@ -378,6 +378,14 @@ const chainTransport = (chainId: number) => {
 export const WC_PROJECT_ID = process.env.NEXT_PUBLIC_WC_PROJECT_ID?.trim() || "";
 const SITE = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") || "https://notus-pad.fun";
 
+// wagmi's cookie as this browser left it (the chain last chosen, the wallet last connected).
+// createConfig resets its store to the first chain as it is made, and with a storage that
+// reset is written out at once: the cookie said Base again before anything had read it, and
+// a visitor on Liteforge with no wallet was back on Base at every reload. Read here, before
+// the config exists, and written back right after it.
+const WAGMI_COOKIE = "wagmi.store";
+const cookieAsLeft = cookieStorage.getItem(WAGMI_COOKIE); // null on the server
+
 export const config = createConfig({
   // Cookie-backed state + ssr: the server renders with the persisted chain,
   // so selection survives reloads without hydration mismatches.
@@ -406,3 +414,4 @@ export const config = createConfig({
     [mainnet.id]: transport(),
   },
 });
+if (cookieAsLeft) cookieStorage.setItem(WAGMI_COOKIE, cookieAsLeft);
