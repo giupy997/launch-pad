@@ -1,12 +1,12 @@
 "use client";
 
 import { QueryClient, useQueryClient, type Query } from "@tanstack/react-query";
-import { PersistQueryClientProvider, removeOldestQuery, type Persister } from "@tanstack/react-query-persist-client";
-import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
+import { PersistQueryClientProvider, type PersistedClient, type Persister } from "@tanstack/react-query-persist-client";
 import { WagmiProvider, deserialize, serialize, useAccount } from "wagmi";
 import { useState, type ReactNode, useEffect, useRef } from "react";
 import { config } from "@/lib/config";
 import { chainAnswered, zeroDataAnswer } from "@/lib/hooks";
+import { PERSIST_BUDGET, packClient } from "@/lib/persist";
 
 /** When the wallet changes under the page — another account picked in the
  *  extension, or the wallet gone — every read of the old state is asked
@@ -50,8 +50,13 @@ function keepQuery(query: Query): boolean {
     );
   return false;
 }
-// buster 2: drops what was kept before transport failures were left out
-const PERSIST = { key: "notus.queries.v1", maxAge: 24 * 60 * 60 * 1000, buster: "2" } as const;
+// buster 3 and a new key: what was kept before the budget (lib/persist.ts) goes, the old
+// key's megabytes without being read
+const PERSIST = { key: "notus.queries.v2", legacyKeys: ["notus.queries.v1"], maxAge: 24 * 60 * 60 * 1000, buster: "3" } as const;
+// The cache is written to storage when the browser is idle, this often at most, and when the
+// page is put away: serialising it is work on the page's one thread, and written each second
+// (as it was) it showed as a stutter on every refresh of the list.
+const WRITE_EVERY_MS = 15_000;
 function makePersister(): Persister {
   let storage: Storage | undefined;
   try {
@@ -60,14 +65,65 @@ function makePersister(): Persister {
     storage = undefined; // storage blocked: nothing is kept, the page works as before
   }
   // without storage (the server render) the persister does nothing
-  return createSyncStoragePersister({
-    storage,
-    key: PERSIST.key,
-    throttleTime: 1_000,
-    serialize,
-    deserialize,
-    retry: removeOldestQuery,
-  });
+  if (!storage) return { persistClient: () => undefined, restoreClient: () => undefined, removeClient: () => undefined };
+  const store = storage;
+  const quiet = (run: () => void) => {
+    try {
+      run();
+    } catch {
+      /* storage full or refused: nothing is kept this time */
+    }
+  };
+  for (const key of PERSIST.legacyKeys) quiet(() => store.removeItem(key));
+
+  let latest: PersistedClient | undefined; // the cache as last handed over, not yet written
+  let scheduled = false; // a write is on its way: one at a time
+  let wrote = Date.now(); // the first write waits its turn too: the page is busiest as it opens
+  const write = () => {
+    scheduled = false;
+    const client = latest;
+    if (!client) return;
+    latest = undefined;
+    wrote = Date.now();
+    try {
+      store.setItem(PERSIST.key, packClient(client, serialize, PERSIST_BUDGET, config.state.chainId));
+    } catch {
+      // a storage smaller than the budget (other keys of the site, a browser's own limit): half of it, or nothing
+      quiet(() => store.removeItem(PERSIST.key));
+      quiet(() => store.setItem(PERSIST.key, packClient(client, serialize, PERSIST_BUDGET / 2, config.state.chainId)));
+    }
+  };
+  const whenIdle = () => {
+    if ("requestIdleCallback" in window) window.requestIdleCallback(write, { timeout: 5_000 });
+    else write();
+  };
+  // a page put away may never run again: what is pending is written now
+  const flush = () => {
+    if (document.visibilityState === "hidden") write();
+  };
+  window.addEventListener("pagehide", write);
+  document.addEventListener("visibilitychange", flush);
+  return {
+    persistClient: (client) => {
+      latest = client;
+      if (scheduled) return;
+      scheduled = true;
+      window.setTimeout(whenIdle, Math.max(0, WRITE_EVERY_MS - (Date.now() - wrote)));
+    },
+    restoreClient: () => {
+      try {
+        const raw = store.getItem(PERSIST.key);
+        return raw ? (deserialize(raw) as PersistedClient) : undefined;
+      } catch {
+        quiet(() => store.removeItem(PERSIST.key)); // not ours, or cut short: start clean
+        return undefined;
+      }
+    },
+    removeClient: () => {
+      latest = undefined;
+      quiet(() => store.removeItem(PERSIST.key));
+    },
+  };
 }
 
 // No initial wagmi state from the server: the pages are static, and the chain

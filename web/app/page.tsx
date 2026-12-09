@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { useTokens, useAppChain, isQuoteAsset, useLaunchpadAddress, ZERO_ADDRESS, quoteInfo, marketCapOf, priceOf, curveProgress } from "@/lib/hooks";
+import { useTokens, useAppChain, useDebounced, isQuoteAsset, useLaunchpadAddress, ZERO_ADDRESS, quoteInfo, marketCapOf, priceOf, curveProgress } from "@/lib/hooks";
 import { useVolumes, useTrades, pricePoints } from "@/lib/events";
 import { usePools } from "@/lib/pool";
 import { useLtcPrice } from "@/lib/price";
@@ -27,7 +27,18 @@ export default function Explore() {
   // a paired token — never listed as tokens to buy on their own.
   const tokens = useMemo(() => allTokens.filter((t) => !t.isPreMarket && !isQuoteAsset(chain.id, t.address)), [allTokens, chain.id]);
   // the graduated coins' pools: their swaps count in the day's volume, their reserves price them
-  const graduatedAddrs = useMemo(() => tokens.filter((t) => t.curve.graduated).map((t) => t.address), [tokens]);
+  // While the list is still coming in they are asked of the list once it has held still: each
+  // group that arrived used to ask again for every graduated coin read so far, and Liteforge's
+  // fifty groups made some sixty rounds over a growing list, on a node already slow. Complete,
+  // the list is asked at once. The key carries the chain, so a switch never asks one chain
+  // for the other's coins.
+  const graduatedKey = useMemo(() => `${chain.id}:${tokens.filter((t) => t.curve.graduated).map((t) => t.address).join(",")}`, [tokens, chain.id]);
+  const heldKey = useDebounced(graduatedKey, 1_500);
+  const poolsKey = complete ? graduatedKey : heldKey;
+  const graduatedAddrs = useMemo(() => {
+    const [id, list] = poolsKey.split(":");
+    return id === String(chain.id) && list ? (list.split(",") as `0x${string}`[]) : [];
+  }, [poolsKey, chain.id]);
   const { pools, reserves, ready: poolsReady } = usePools(pad, graduatedAddrs, chain.id);
   // the day's volumes once the whole list is in: asked while it still grows, each new group
   // of graduated coins would be another question to the server, another scan

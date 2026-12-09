@@ -7,6 +7,7 @@ import { cookieToInitialState, useChainId, useConfig, useReadContract } from "wa
 import { hashFn, readContractsQueryOptions } from "wagmi/query";
 import { launchpadAbi, launchTokenAbi, padAbiFor, type PadVersion } from "./abi";
 import { parseFeeConfig, paysRewards } from "./curve";
+import { listMeta } from "./persist";
 import { APP_CHAINS, DEFAULT_CHAIN, LAUNCHPAD_ADDRESS, PAD_VERSION, QUOTE_ASSETS, VISIBLE_CHAINS, config, isHiddenToken } from "./config";
 
 /** Any chain the app is wired for (the pages still special-case Robinhood's assets). */
@@ -142,6 +143,8 @@ const REFETCH = { refetchInterval: 5_000, gcTime: DAY } as const;
 // second, for as long as the page stayed open, to a node that answers a request in one
 // to ten seconds; at twenty seconds for the curves it was still 30
 const BIG_LIST = 100;
+// the longest list read ahead for the other chain (components/WarmTokens.tsx)
+const WARM_MAX = 200;
 const BIG_LIST_REFETCH = 60_000;
 const BIG_LIST_META_REFETCH = { refetchInterval: 300_000, staleTime: 240_000, gcTime: DAY } as const;
 // name/symbol never change — fetch once per session, keep forever.
@@ -321,14 +324,21 @@ export function useTokens(chainIdOverride?: number, opts: { warm?: boolean } = {
   // the end reverts and reads as a failure); the others once the count says how many.
   // The last group holds what the count says it holds: its key changes when a coin is
   // created, and only that group is read again.
-  const groups = !pad ? 0 : n === undefined ? 1 : Math.ceil(n / GROUP);
+  // A warm pass waits for the count and leaves a long list alone: read ahead from the other
+  // chain's home, Liteforge's 1,496 coins were some hundred requests and nine megabytes of
+  // answers on every visit, for a switch most visitors never make.
+  const groups = !pad ? 0 : n === undefined ? (warm ? 0 : 1) : warm && n > WARM_MAX ? 0 : Math.ceil(n / GROUP);
   const order = useMemo(() => Array.from({ length: groups }, (_, i) => groups - 1 - i), [groups]); // newest first
   const sizeOf = (g: number) => (n === undefined ? GROUP : Math.max(0, Math.min(GROUP, n - g * GROUP)));
   const big = (n ?? 0) > BIG_LIST;
 
-  const slotQs = useQueries({
-    queries: order.map((g) => {
-      const size = sizeOf(g);
+  // The four lists of queries are built when what they are made of changes, not at every
+  // render: each holds a query a group, and a key is hashed over every read it carries. With
+  // Liteforge's fifty groups a render built and hashed two hundred of them, some three
+  // megabytes of keys, and the list renders once for every answer that comes in.
+  const slotQsOptions = useMemo(
+    () => order.map((g) => {
+      const size = n === undefined ? GROUP : Math.max(0, Math.min(GROUP, n - g * GROUP));
       const contracts: GroupRead[] = Array.from({ length: size }, (_, i) => ({
         address: padSafe,
         abi: launchpadAbi as Abi,
@@ -340,6 +350,7 @@ export function useTokens(chainIdOverride?: number, opts: { warm?: boolean } = {
         ...readContractsQueryOptions(wagmiConfig, { contracts, chainId }),
         queryKeyHashFn: hashFn,
         enabled: !!pad && size > 0,
+        meta: listMeta(chainId, g, 0),
         ...IMMUTABLE,
         // a slot the count says exists and that did not answer is asked again
         refetchInterval: (q: { state: { data?: unknown } }) =>
@@ -347,7 +358,9 @@ export function useTokens(chainIdOverride?: number, opts: { warm?: boolean } = {
         placeholderData: sameGroup(chainId, (c) => c.args?.[0] === BigInt(g * GROUP)),
       };
     }),
-  });
+    [order, n, pad, padSafe, chainId, wagmiConfig]
+  );
+  const slotQs = useQueries({ queries: slotQsOptions });
 
   // each group's coins, in the pad's order, the hidden ones left out
   const slotData = slotQs.map((q) => q.data as readonly Read[] | undefined);
@@ -364,8 +377,8 @@ export function useTokens(chainIdOverride?: number, opts: { warm?: boolean } = {
 
   // Three tiers so the recurring RPC load stays light: name/symbol once per
   // session, metadata every 30s, only curve state at the full cadence.
-  const staticQs = useQueries({
-    queries: order.map((_, i) => {
+  const staticQsOptions = useMemo(
+    () => order.map((_, i) => {
       const addrs = addrsOf[i];
       const contracts: GroupRead[] = addrs.flatMap((t) => [
         { address: t, abi: launchTokenAbi as Abi, functionName: "name", chainId },
@@ -380,39 +393,48 @@ export function useTokens(chainIdOverride?: number, opts: { warm?: boolean } = {
         ...readContractsQueryOptions(wagmiConfig, { contracts, chainId }),
         queryKeyHashFn: hashFn,
         enabled: addrs.length > 0,
+        meta: listMeta(chainId, order[i], 1),
         ...IMMUTABLE,
         refetchInterval: (q: { state: { data?: unknown } }) => (allFailed(q.state.data) ? RETRY_MS : false),
         placeholderData: sameGroup(chainId, (c) => sameAddress(c.address, addrs[0] ?? "")),
       };
     }),
-  });
-  const metaQs = useQueries({
-    queries: order.map((_, i) => {
+    [order, addrsOf, padSafe, chainId, wagmiConfig, version]
+  );
+  const staticQs = useQueries({ queries: staticQsOptions });
+  const metaQsOptions = useMemo(
+    () => order.map((_, i) => {
       const addrs = addrsOf[i];
       const contracts: GroupRead[] = addrs.map((t) => ({ address: padSafe, abi: launchpadAbi as Abi, functionName: "tokenMetadata", args: [t], chainId }));
       return {
         ...readContractsQueryOptions(wagmiConfig, { contracts, chainId }),
         queryKeyHashFn: hashFn,
         enabled: addrs.length > 0,
+        meta: listMeta(chainId, order[i], 3),
         ...(warm ? { ...ONCE, staleTime: META_REFETCH.staleTime } : big ? BIG_LIST_META_REFETCH : META_REFETCH),
         placeholderData: sameGroup(chainId, (c) => sameAddress(c.args?.[0], addrs[0] ?? "")),
       };
     }),
-  });
-  const curveQs = useQueries({
-    queries: order.map((_, i) => {
+    [order, addrsOf, padSafe, chainId, wagmiConfig, warm, big]
+  );
+  const metaQs = useQueries({ queries: metaQsOptions });
+  const curveQsOptions = useMemo(
+    () => order.map((_, i) => {
       const addrs = addrsOf[i];
       const contracts: GroupRead[] = addrs.map((t) => ({ address: padSafe, abi: launchpadAbi as Abi, functionName: "curves", args: [t], chainId }));
       return {
         ...readContractsQueryOptions(wagmiConfig, { contracts, chainId }),
         queryKeyHashFn: hashFn,
         enabled: addrs.length > 0,
+        meta: listMeta(chainId, order[i], 2),
         ...(warm ? ONCE : REFETCH),
         ...(!warm && big ? { refetchInterval: BIG_LIST_REFETCH } : {}),
         placeholderData: sameGroup(chainId, (c) => sameAddress(c.args?.[0], addrs[0] ?? "")),
       };
     }),
-  });
+    [order, addrsOf, padSafe, chainId, wagmiConfig, warm, big]
+  );
+  const curveQs = useQueries({ queries: curveQsOptions });
 
   const staticData = staticQs.map((q) => q.data as readonly Read[] | undefined);
   const metaData = metaQs.map((q) => q.data as readonly Read[] | undefined);

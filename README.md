@@ -143,7 +143,15 @@ contracts ran before Base, and what the project was before the contracts:
     choice of cards or rows, twenty-four coins at a time with a "Show more"
     under them; every figure computed once per coin from the
     on-chain list (multicall, 5s refresh) and the day's trades, each coin
-    formatted in its own quote
+    formatted in its own quote. The browser keeps the reads between visits
+    (`web/app/providers.tsx`), within a budget of 1.5 million characters
+    (`web/lib/persist.ts`): a coin's page and the other single reads up to
+    a third of it, then the list of the chain the page is on, a group at a
+    time and whole, the newest coins first; written when the browser is
+    idle, every fifteen seconds at most, and when the page is put away. The
+    other chain's list is read ahead of a switch only while it is short
+    (200 coins): Liteforge's 1,496, read from the Base home on every visit,
+    were nine megabytes of answers and a kept cache of 9.8 MB
   - `/create`: token creation with logo (1:1) and social links, a searchable
     pair picker over all 64 quote assets (grouped Pre-IPO / ETFs & commodities
     / Stocks, with official logos) and the irrevocable fee-destination choice;
