@@ -12,7 +12,14 @@
 //     worth exactly as much as the chance of seeing it in time.
 //   - the pads (v12 and v11): the owner-only events as a second signal
 //     (treasury, fee, migrator, quote, operator, freeze, migrateOut, pool
-//     registered, ownership), which only land when such an operation runs.
+//     registered, ownership), which only land when such an operation runs;
+//   - the pads' books (ops/solvency.mjs): what each holds of its quote asset
+//     against its curves' reserves, its pots and its creators' fees, at the
+//     block the pass read to. What is left over covers the holders' cashback,
+//     and nothing but a cashback claim takes from it: a margin that falls by
+//     more than the claims in the pass's logs is quote that left the pad with
+//     no reason, said at once; a pad that holds less than reserves, pots and
+//     creator fees is said at once and every hour while it lasts.
 // And, every ten minutes, the site: /api/health answers, the homepage's
 // scripts still carry the pad's address (a deploy that swapped it would be
 // the classic frontend hack), and a new deploy is reported when the
@@ -33,7 +40,10 @@
 // 60), NOTUS_WATCH_SITE_EVERY (600), NOTUS_WATCH_CHUNK (blocks a call, 1500;
 // 9000 on a keyed node), NOTUS_WATCH_FROM (the block the first run starts
 // from; default the v11 timelock's deploy block, summarised in one message),
-// NOTUS_WATCH_HEARTBEAT_HOUR (UTC hour of the daily heartbeat, 8).
+// NOTUS_WATCH_HEARTBEAT_HOUR (UTC hour of the daily heartbeat, 8),
+// NOTUS_WATCH_BOOKS (off: the pads' books are not read),
+// NOTUS_WATCH_BOOKS_TOLERANCE (the fall of a margin not worth a message, in
+// the asset's smallest unit, 100).
 // No key, no wallet: it only reads. Needs web/'s node_modules (viem).
 import fs from "node:fs";
 import path from "node:path";
@@ -53,6 +63,7 @@ import {
   toEventSelector,
 } from "../web/node_modules/viem/_esm/index.js";
 import { base } from "../web/node_modules/viem/_esm/chains/index.js";
+import { FLOW_EVENTS, explainedBy, flowOf, judgeBooks, marginOf, namedIn, owedOf, readBooks } from "./solvency.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const argv = new Set(process.argv.slice(2));
@@ -110,6 +121,10 @@ const SITE_EVERY_MS = Number(env("NOTUS_WATCH_SITE_EVERY", "600")) * 1000;
 const CHUNK = BigInt(env("NOTUS_WATCH_CHUNK", "1500"));
 const FIRST_BLOCK = BigInt(env("NOTUS_WATCH_FROM", "52180589")); // the v11 timelock's deploy block
 const HEARTBEAT_HOUR = Number(env("NOTUS_WATCH_HEARTBEAT_HOUR", "8"));
+const BOOKS = env("NOTUS_WATCH_BOOKS", "on") !== "off";
+const BOOKS_TOLERANCE = BigInt(env("NOTUS_WATCH_BOOKS_TOLERANCE", "100"));
+const FLOWS_MAX = 20_000; // a pad's logs kept between two readings of its books; past that the next reading starts afresh
+const SHORT_EVERY_MS = 3_600_000; // a pad that holds less than it owes is said again every hour
 const LAG = 30n; // blocks left to settle before they are read; a node behind the first by more is passed over for that range (readLogs)
 const TG_MAX = 3_900; // Telegram takes 4,096 characters a message; a longer one is refused and would wedge the queue
 const FAILS_TO_TELL = 5; // chain passes failed in a row (minutes) before the owner hears of it
@@ -323,9 +338,9 @@ async function flush() {
 function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-    return { pending: {}, siteFails: 0, padMissing: 0, chainFails: 0, lastPassAt: null, outbox: [], ...s };
+    return { pending: {}, siteFails: 0, padMissing: 0, chainFails: 0, lastPassAt: null, outbox: [], books: {}, ...s };
   } catch {
-    return { lastBlock: null, pending: {}, siteFails: 0, padMissing: 0, chainFails: 0, lastPassAt: null, fingerprint: null, lastHeartbeat: null, outbox: [] };
+    return { lastBlock: null, pending: {}, siteFails: 0, padMissing: 0, chainFails: 0, lastPassAt: null, fingerprint: null, lastHeartbeat: null, outbox: [], books: {} };
   }
 }
 function saveState(s) {
@@ -366,6 +381,7 @@ async function rpcBatch(url, calls) {
 }
 const TIMELOCK_TOPICS = TIMELOCK_EVENTS.map((e) => toEventSelector(e));
 const PAD_TOPICS = PAD_EVENTS.map((e) => toEventSelector(e));
+const FLOW_TOPICS = FLOW_EVENTS.map((e) => toEventSelector(e));
 const hex = (n) => `0x${n.toString(16)}`;
 /** Raw logs as viem's client would have given them: decoded, numbers as bigints. */
 function decodeLogs(raw, abi) {
@@ -377,7 +393,8 @@ function decodeLogs(raw, abi) {
   }));
   return parseEventLogs({ abi, logs, strict: false });
 }
-/** Logs of the timelocks and the pads from `from` to `to`, in order. A range is read
+/** Logs of the timelocks and the pads from `from` to `to`, in order, and beside them
+ *  (`flows`) the pads' claims and fee recipients, which the books are judged by. A range is read
  *  from one node, in one batch with that node's head, and believed only if the node's
  *  head is at or past the range's end: the nodes behind a fallback lag each other, and
  *  one asked for blocks it does not have yet answers an empty list, not an error, which
@@ -385,17 +402,19 @@ function decodeLogs(raw, abi) {
  *  Every node is tried in turn; a range nobody serves fails the pass, read again next. */
 async function readLogs(from, to) {
   const out = [];
+  const flows = [];
   for (let a = from; a <= to; a += chunk) {
     const b = a + chunk - 1n < to ? a + chunk - 1n : to;
     const why = [];
     let served = false;
     for (const url of RPCS) {
-      let head, tl, pads;
+      let head, tl, pads, moved;
       try {
-        [head, tl, pads] = await rpcBatch(url, [
+        [head, tl, pads, moved] = await rpcBatch(url, [
           { method: "eth_blockNumber", params: [] },
           { method: "eth_getLogs", params: [{ address: TIMELOCKS.map((t) => t.address), topics: [TIMELOCK_TOPICS], fromBlock: hex(a), toBlock: hex(b) }] },
           { method: "eth_getLogs", params: [{ address: PADS.map((p) => p.address), topics: [PAD_TOPICS], fromBlock: hex(a), toBlock: hex(b) }] },
+          ...(BOOKS ? [{ method: "eth_getLogs", params: [{ address: PADS.map((p) => p.address), topics: [FLOW_TOPICS], fromBlock: hex(a), toBlock: hex(b) }] }] : []),
         ]);
       } catch (e) {
         const msg = String(e.message ?? e);
@@ -414,13 +433,14 @@ async function readLogs(from, to) {
         continue;
       }
       out.push(...decodeLogs(tl, TIMELOCK_EVENTS), ...decodeLogs(pads, PAD_EVENTS));
+      if (moved) flows.push(...decodeLogs(moved, FLOW_EVENTS));
       served = true;
       break;
     }
     if (!served) throw new Error(`no node served blocks ${a}–${b}: ${why.join("; ")}`);
   }
   out.sort((x, y) => (x.blockNumber === y.blockNumber ? Number(x.logIndex) - Number(y.logIndex) : x.blockNumber < y.blockNumber ? -1 : 1));
-  return out;
+  return { logs: out, flows };
 }
 
 const blockTimes = new Map();
@@ -532,7 +552,7 @@ async function chainPass(state) {
 }
 
 async function readPass(state, from, head, first) {
-  const logs = await readLogs(from, head);
+  const { logs, flows } = await readLogs(from, head);
   const messages = [];
   const groups = new Map();
   // the pending map is worked on a copy: a pass that fails halfway leaves the state as it
@@ -563,6 +583,9 @@ async function readPass(state, from, head, first) {
   );
   state.pending = pending;
   state.lastBlock = head.toString();
+  // the pads' claims go to the books with the block they were read to: kept, like the block,
+  // whatever happens next, so none is counted twice and none is lost to a reading that fails
+  keepFlows(state, flows);
   if (first) {
     const pend = Object.values(state.pending);
     await send(
@@ -572,6 +595,78 @@ async function readPass(state, from, head, first) {
     );
   } else {
     for (const m of messages) await send(m.text ?? render(groups.get(m.key)));
+  }
+  if (BOOKS) await booksPass(state, head);
+}
+
+// ---------------------------------------------------------------- the pads' books
+
+const amount = (v, name) => `${formatUnits(v, name?.decimals ?? 18)} ${name?.symbol ?? "?"}`;
+
+/** The pads' claims of a pass, kept by pad until its books are read again. A pad with no
+ *  reading yet keeps none: its first reading is where its count begins. */
+function keepFlows(state, flows) {
+  for (const l of flows) {
+    const book = state.books[l.address.toLowerCase()];
+    if (!book?.reading) continue;
+    book.flows.push(flowOf(l));
+  }
+}
+
+/** Each pad's books at `block`, against its last reading and the claims kept since
+ *  (ops/solvency.mjs). A pad a node cannot answer for at that block keeps its last
+ *  reading and its claims, and is read again at the next pass: a reading missed is a
+ *  longer interval, never a gap. Never throws: the governance pass does not depend on it. */
+async function booksPass(state, block) {
+  for (const pad of PADS) {
+    const key = pad.address.toLowerCase();
+    const book = (state.books[key] ??= { reading: null, flows: [], shortToldAt: 0, lost: {} });
+    try {
+      if (book.flows.length > FLOWS_MAX) {
+        log(`books: ${pad.label}: ${book.flows.length} claims kept since block ${book.reading?.block}, more than a reading is judged by: starting afresh`);
+        book.reading = null;
+        book.flows = [];
+      }
+      const earlier = book.reading;
+      const later = await readBooks(client, pad.address, block, earlier, namedIn(book.flows));
+      const found = judgeBooks(earlier, later, earlier ? explainedBy(book.flows, earlier, later) : {}, BOOKS_TOLERANCE);
+      book.reading = later;
+      book.flows = [];
+      if (!earlier) {
+        for (const [asset, e] of Object.entries(later.assets)) {
+          log(`books: ${pad.label}: first reading at block ${block}: holds ${amount(BigInt(e.balance), later.names[asset])}, owes ${amount(owedOf(e), later.names[asset])} to curves, pots and creators, margin ${amount(marginOf(e), later.names[asset])}`);
+        }
+      }
+      let short = false;
+      for (const f of found) {
+        const name = later.names[f.asset];
+        const moves = f.asset === "0x0000000000000000000000000000000000000000" ? `${EXPLORER}/address/${pad.address}` : `${EXPLORER}/token/${f.asset}?a=${pad.address}`;
+        const owes = `ne deve ${amount(f.owed, name)} tra curve (${amount(f.reserves, name)}), pot (${amount(f.pots, name)}) e fee dei creator (${amount(f.creatorFees, name)})`;
+        if (f.kind === "leak") {
+          book.lost[f.asset] = (BigInt(book.lost[f.asset] ?? 0) + f.lost).toString();
+          await send(
+            `🚨 ${pad.label}: ${amount(f.lost, name)} sono usciti dai conti del pad senza un evento che li spieghi (blocchi ${f.from}–${f.to}).\n` +
+              `Il pad ha ${amount(f.balance, name)} e ${owes}. Il margine che copre il cashback è sceso da ${amount(f.before, name)} a ${amount(f.margin, name)}, con ${amount(f.claimed, name)} spiegati dagli eventi nel frattempo.\n` +
+              `Movimenti del pad: ${moves}`
+          );
+        } else {
+          short = true;
+          if (Date.now() - (book.shortToldAt ?? 0) >= SHORT_EVERY_MS) {
+            book.shortToldAt = Date.now();
+            await send(
+              `🚨 ${pad.label}: il pad ha meno ${name?.symbol ?? "quote"} di quanto deve. Ha ${amount(f.balance, name)} e ${owes}, senza contare il cashback: mancano ${amount(f.missing, name)} (blocco ${block}).\n` +
+                `Movimenti del pad: ${moves}`
+            );
+          }
+        }
+      }
+      if (!short && book.shortToldAt) {
+        book.shortToldAt = 0;
+        await send(`✅ ${pad.label}: il pad copre di nuovo curve, pot e fee dei creator (blocco ${block}).`);
+      }
+    } catch (e) {
+      log(`books: ${pad.label} not read at block ${block}: ${clip(e.shortMessage ?? e.message ?? e, 160)}`);
+    }
   }
 }
 
@@ -659,6 +754,25 @@ async function sitePass(state) {
 
 // ---------------------------------------------------------------- heartbeat
 
+/** The pads' books as last read, a line a pad and asset, for the daily heartbeat. */
+function booksLines(state) {
+  const lines = [];
+  for (const pad of PADS) {
+    const book = state.books[pad.address.toLowerCase()];
+    if (!book?.reading) continue;
+    for (const [asset, e] of Object.entries(book.reading.assets)) {
+      const name = book.reading.names[asset];
+      const lost = BigInt(book.lost?.[asset] ?? 0);
+      lines.push(
+        `Conti ${pad.label} (blocco ${book.reading.block}): ha ${amount(BigInt(e.balance), name)}, ne deve ${amount(owedOf(e), name)} a curve, pot e creator; margine per il cashback ${amount(marginOf(e), name)}` +
+          (lost ? `; ${amount(lost, name)} usciti senza spiegazione da quando guardo` : "") +
+          "."
+      );
+    }
+  }
+  return lines.length ? `\n${lines.join("\n")}` : "";
+}
+
 async function heartbeat(state) {
   const now = new Date();
   const day = now.toISOString().slice(0, 10);
@@ -668,7 +782,8 @@ async function heartbeat(state) {
   await send(
     `✅ Notus watch vivo. Base al blocco ${state.lastBlock}${state.lastPassAt ? ` (ultima lettura riuscita ${whenUtc(Date.parse(state.lastPassAt) / 1000)})` : ""}${state.chainFails ? `; ${state.chainFails} letture fallite di seguito` : ""}.\n` +
       (pend.length ? `Operazioni in attesa sui timelock: ${pend.length}\n${pend.map((p) => `• ${p.calls.join(" + ")} (eseguibile da ${whenUtc(p.readyAt)})`).join("\n")}` : "Nessuna operazione in attesa sui timelock.") +
-      (SITE ? `\nSito: ${state.siteNote ?? "non ancora controllato"}${state.fingerprint ? `, deploy ${state.fingerprint}` : ""}.` : "")
+      (SITE ? `\nSito: ${state.siteNote ?? "non ancora controllato"}${state.fingerprint ? `, deploy ${state.fingerprint}` : ""}.` : "") +
+      booksLines(state)
   );
 }
 

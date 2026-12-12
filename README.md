@@ -128,7 +128,7 @@ contracts ran before Base, and what the project was before the contracts:
 - `litecoin/migration/` — the EVM migration's working directory (not part of
   the parked ledger): the snapshot files `MIGRATION.md` and the rehearsal
   scripts write and read
-- `ops/` — the owner's watch (timelocks, pads, site → Telegram), the timelock operations, and `liteforge-endpoint.mjs`, which checks a new Liteforge RPC endpoint against the chain's fingerprint and writes it wherever the repository names the old one, see [`ops/README.md`](ops/README.md)
+- `ops/` — the owner's watch (timelocks, pads, the pads' books, site → Telegram), the timelock operations, and `liteforge-endpoint.mjs`, which checks a new Liteforge RPC endpoint against the chain's fingerprint and writes it wherever the repository names the old one, see [`ops/README.md`](ops/README.md)
 - `web/` — Next.js 16 + React 19 + wagmi v2 + viem frontend
   - `/` Explore: the pad's list is read in groups of thirty coins by their
     place in the pad's list (`useTokens` in `web/lib/hooks.ts`): each group
@@ -367,7 +367,9 @@ The owner's side of it lives in `ops/` ([`ops/README.md`](ops/README.md)):
 the watch, a read-only process on the VPS that reports on Telegram every
 operation scheduled, executed or cancelled on the Base timelocks (decoded to
 the call it makes), every role change, the pads' owner-only events, a deploy
-of the site and the pad's address gone from it; and
+of the site and the pad's address gone from it, and cbLTC that left a pad's
+books with no claim to explain it (each pad's balance against its reserves,
+pots and creator fees, read every pass); and
 `contracts/script/ops/harvest.sh`, the keeper that harvests every graduated
 coin's pool fees a slice every five minutes until the buckets are empty
 (`--watch` for the notice before a freeze); `contracts/script/ops/cashback.sh`, the

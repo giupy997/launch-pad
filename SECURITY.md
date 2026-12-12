@@ -40,7 +40,12 @@ to (RPC providers, WalletConnect, Netlify).
   had no proposer since 2026-10-12.
 - A read-only watch (`ops/watch.mjs`) reports on Telegram every operation
   scheduled, executed or cancelled, every role change, every owner-only event
-  on the pads, and every deploy of the site, within a minute.
+  on the pads, and every deploy of the site, within a minute. From 2026-12-12
+  it also reads each pad's books every pass (`ops/solvency.mjs`): the pad's
+  balance against its curves' reserves, its pots and its creators' fees, and
+  what is left over against the cashback claimed since the last reading. Quote
+  that leaves a pad with no event to explain it is reported within a minute,
+  whatever the bug that moved it; the check reports, it stops nothing.
 - The deployer's key lives in a Foundry keystore on one machine with
   key-only SSH; it signs rehearsals, the daily operations of the Liteforge
   rehearsal pad, deploys, and the execution of ready timelock operations.

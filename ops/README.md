@@ -23,12 +23,39 @@ anything that could move the launchpad's money or change who controls it:
 - **the pads** (v12 and v11): the owner-only events as a second signal
   (treasury, fee, migrator, quote, operator, freeze, migrateOut, ownership,
   pool registered).
+- **the pads' books** (`ops/solvency.mjs`), every pass: what each pad holds
+  of its quote asset against what its own state says it owes, read at the
+  block the pass read to: every curve's reserve, every burn and liquidity
+  pot, every creator's unclaimed fees. What is left over (the margin) covers
+  the holders' cashback, which the pad keeps per holder and the watch does
+  not sum. Every path through the pad leaves the margin alone or raises it,
+  except one: a cashback claim, which lowers it by the amount of its event.
+  So a margin that fell by more than the `CashbackClaimed` of the pass's
+  logs is cbLTC that left the pad, or a debt that entered its books, with no
+  reason, and the watch says so at once with the figures and the pad's
+  transfers on the explorer; that holds whatever the bug that moved it. A
+  pad that holds less than reserves, pots and creator fees is said at once
+  and again every hour until it covers them. Three entries need more than
+  the two readings and are taken from the logs: creator fees claimed by a
+  recipient the last reading did not know, the fees of a recipient read for
+  the first time, a coin migrated in with its reserve. Each of them can only
+  explain a fall, so the check gives an alarm less, never a false one; a
+  fall of up to 100 units (0.000001 cbLTC) is not told. A reading a node
+  cannot serve is taken at the next pass over the longer interval, with the
+  claims kept meanwhile. On 2026-12-12, block 69,437,642, the v12 pad held
+  240.8818 cbLTC against 216.0311 owed to curves (213.7863), pots (1.4689)
+  and creator fees to 39 recipients (0.7759), a margin of 24.8507; the v11 pad 2.8214 against
+  2.5363, a margin of 0.2850. What the check does not say: that the margin
+  covers the cashback to the unit. That is the sum over every holder,
+  `contracts/script/ops/cashback.sh` and the reading in `SECURITY.md`
+  (2026-11-14), and needs a node that serves the pad's whole history.
 - **the site**, every ten minutes: `/api/health` answers, the homepage's (or
   the Create page's) scripts still carry the pad's address, a new deploy is
   reported when the scripts change. A hostile deploy that swapped the address
   the site sends money to is the classic frontend hack; it is reported within
   twenty minutes.
-- **a heartbeat** once a day (08:00 UTC), with what is pending.
+- **a heartbeat** once a day (08:00 UTC), with what is pending and each
+  pad's books as last read.
 
 Install, on the VPS: a Telegram bot (BotFather), its token and your chat id in
 `/etc/notus/watch.env` (`ops/deploy/watch.env.example`; written with `read -rs`,
@@ -42,12 +69,16 @@ cd ~/launch-pad && sudo bash ops/deploy/install-units.sh
 own system user, sandboxed: `ops/deploy/notus-watch.service`; run it again
 after a change to a unit). The first message lists what it watches and what
 is pending. State (the last block read, the pending operations, the site's
-deploy fingerprint, the messages not yet sent) lives in
+deploy fingerprint, the messages not yet sent, each pad's last reading and
+the claims since) lives in
 `/var/lib/notus-watch/watch.json`. The Base nodes come from `NOTUS_WATCH_RPC`
 (a keyed one first), and the three public nodes are always kept after them:
 when a key is refused and one public node rate-limits the server, the watch
 reads from the next one instead of going blind (as it did on 2026-11-01 for
-an hour). `node ops/watch.mjs --dry --once` runs one
+an hour). `NOTUS_WATCH_BOOKS=off` leaves the books unread;
+`NOTUS_WATCH_BOOKS_TOLERANCE` sets the fall not worth a message, in the
+asset's smallest unit. The books' arithmetic has its tests
+(`ops/solvency.test.mjs`, run by `npm test` in `web/`). `node ops/watch.mjs --dry --once` runs one
 pass and prints instead of sending (from a shell, it writes its state to
 `ops/state/watch.json`, gitignored).
 
