@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { safeLogo } from "@/lib/sanitize";
 
-/** Square (1:1) token logo with a monochrome fallback. */
+/** Square (1:1) token logo with a monochrome fallback. It keeps its size in
+ *  a row: beside a name too long for the row it was squeezed narrower. */
 export function TokenLogo({
   uri,
   symbol,
@@ -20,7 +21,7 @@ export function TokenLogo({
     return (
       <div
         style={{ width: size, height: size }}
-        className="flex items-center justify-center rounded-lg input font-mono font-bold text-zinc-400 select-none"
+        className="flex shrink-0 items-center justify-center rounded-lg input font-mono font-bold text-zinc-400 select-none"
       >
         {symbol?.slice(0, 1).toUpperCase() || "?"}
       </div>
@@ -36,7 +37,7 @@ export function TokenLogo({
       height={size}
       onError={() => setFailed(true)}
       style={{ width: size, height: size }}
-      className="rounded-lg object-cover aspect-square border border-white/10"
+      className="shrink-0 rounded-lg object-cover aspect-square border border-white/10"
     />
   );
 }

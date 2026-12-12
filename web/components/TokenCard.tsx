@@ -64,8 +64,11 @@ export function TokenCard({
       <div className="flex items-center gap-3">
         <TokenLogo uri={t.meta.logoURI} symbol={t.symbol} size={52} />
         <div className="min-w-0">
-          <div className="text-lg font-semibold text-white truncate flex items-center gap-2">
-            {t.name}
+          {/* the name and the ticker are the creator's, of any length: each is cut to its line, the marks beside the name kept whole */}
+          <div className="flex min-w-0 items-center gap-2 text-lg font-semibold text-white">
+            <span className="truncate" title={t.name}>
+              {t.name}
+            </span>
             <OfficialMark token={t.address} />
             {t.meta.livestream && (
               <span className="font-mono text-[9px] tracking-widest uppercase border border-white rounded-full px-1.5 py-px shrink-0">
@@ -86,7 +89,9 @@ export function TokenCard({
               </span>
             )}
           </div>
-          <div className="font-mono text-xs text-zinc-400">${t.symbol}</div>
+          <div className="truncate font-mono text-xs text-zinc-400" title={`$${t.symbol}`}>
+            ${t.symbol}
+          </div>
         </div>
       </div>
       <div className="mt-1 font-mono text-xs text-zinc-500">by {shortAddr(t.curve.creator)}</div>

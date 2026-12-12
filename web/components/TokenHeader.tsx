@@ -49,7 +49,10 @@ export function TokenHeader(p: TokenHeaderProps) {
           <TokenLogo uri={p.logoURI} symbol={p.symbol} size={64} />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="display text-3xl leading-none text-white sm:text-4xl">${p.symbol}</h1>
+              {/* a ticker of any length (the contract sets none): cut to its line, whole in its title */}
+              <h1 className="display min-w-0 max-w-full truncate text-3xl leading-none text-white sm:text-4xl" title={`$${p.symbol}`}>
+                ${p.symbol}
+              </h1>
               {p.badges.official && (
                 <Badge solid title="A coin of the Notus project itself: its address is in the site's list of official coins">
                   ★ Official
@@ -65,7 +68,9 @@ export function TokenHeader(p: TokenHeaderProps) {
               {p.badges.live && <Badge>● Live</Badge>}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-zinc-400">
-              <span className="truncate">{p.name}</span>
+              <span className="min-w-0 max-w-full truncate" title={p.name}>
+                {p.name}
+              </span>
               {p.links.map((l) => (
                 <a
                   key={l.label}

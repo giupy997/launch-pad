@@ -30,7 +30,7 @@ import { useNow } from "@/lib/useNow";
 import { PriceChart } from "@/components/PriceChart";
 import { TokenActivity } from "@/components/TokenActivity";
 import { useTrades, pricePoints, withEstimatedTimes } from "@/lib/events";
-import { safeLink } from "@/lib/sanitize";
+import { safeLink, shortTicker } from "@/lib/sanitize";
 import { LiveStream } from "@/components/LiveStream";
 import { CreatorPanel } from "@/components/CreatorPanel";
 import { CashbackCard } from "@/components/CashbackCard";
@@ -142,6 +142,8 @@ export function TokenPage({ address }: { address: string }) {
 
   const name = nameR.status === "success" ? (nameR.result as string) : "?";
   const symbol = symbolR.status === "success" ? (symbolR.result as string) : "?";
+  // the ticker as a line of figures prints it; the header has it whole
+  const ticker = shortTicker(symbol);
   const curve = parseCurve(curveR.result);
   const meta =
     metaR.status === "success"
@@ -178,7 +180,8 @@ export function TokenPage({ address }: { address: string }) {
   ].filter((l): l is { label: string; href: string } => l.href !== null);
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
+    // columns sized by the page (minmax(0, …)), not by the longest word in them: a ticker of 84 letters made the page that wide
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="space-y-6 order-2 lg:order-1">
         {isHiddenToken(chain.id, token) && (
           <div className="rounded-xl border border-white/20 bg-black p-4 text-sm text-zinc-300">
@@ -187,7 +190,7 @@ export function TokenPage({ address }: { address: string }) {
             curve for whoever holds it.
           </div>
         )}
-        <MigrationNotice token={token} symbol={symbol} compact />
+        <MigrationNotice token={token} symbol={ticker} compact />
         <TokenHeader
           token={token}
           name={name}
@@ -222,7 +225,7 @@ export function TokenPage({ address }: { address: string }) {
             <Stat
               label="In the pool"
               value={livePool ? fmtQuoteMoney(livePool.quoteReserve, q.decimals, q.symbol, usd) : pool.none ? "—" : "…"}
-              sub={livePool ? `${fmtUnits(livePool.quoteReserve, q.decimals)} ${q.symbol} · ${fmtTokens(livePool.tokenReserve)} ${symbol}` : undefined}
+              sub={livePool ? `${fmtUnits(livePool.quoteReserve, q.decimals)} ${q.symbol} · ${fmtTokens(livePool.tokenReserve)} ${ticker}` : undefined}
             />
           ) : (
             <Stat
@@ -256,13 +259,13 @@ export function TokenPage({ address }: { address: string }) {
           format={(v) => fmtQuoteMoneyNum(v, q.symbol, usd)}
         />
         <TokenActivity
-          trades={{ trades, symbol, quoteSymbol: q.symbol, quoteDecimals: q.decimals, truncated: tradeData?.truncated ?? false, loading: tradesPending }}
+          trades={{ trades, symbol: ticker, quoteSymbol: q.symbol, quoteDecimals: q.decimals, truncated: tradeData?.truncated ?? false, loading: tradesPending }}
           holders={{
             list: holdersQ.data?.top ?? [],
             total: holders,
             partial: holdersPartial,
             loading: holdersQ.isPending,
-            symbol,
+            symbol: ticker,
             // the addresses the page knows by name; the pad and the pool after the creator, so a contract keeps its name
             labels: {
               [curve.creator.toLowerCase()]: "Creator",
@@ -279,14 +282,14 @@ export function TokenPage({ address }: { address: string }) {
             from here, since on v12 the pool charges them in coins and the quotes must be net of that;
             fees the page could not read it reads again itself, and waits for them */}
         {curve.graduated ? (
-          <PoolCard token={token} symbol={symbol} quote={q} version={version} fees={feesKnown ? fees : undefined} />
+          <PoolCard token={token} symbol={ticker} quote={q} version={version} fees={feesKnown ? fees : undefined} />
         ) : (
-          <TradeBox token={token} symbol={symbol} curve={curve} fees={fees} platformFeeBps={platformFeeBps} treasury={treasury} />
+          <TradeBox token={token} symbol={ticker} curve={curve} fees={fees} platformFeeBps={platformFeeBps} treasury={treasury} />
         )}
         {hasFees && (
           <FeePanel
             token={token}
-            symbol={symbol}
+            symbol={ticker}
             fees={fees}
             treasury={treasury}
             burnPot={big(burnPotR)}

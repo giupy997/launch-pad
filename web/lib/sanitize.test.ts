@@ -2,7 +2,7 @@
 //   node --test --experimental-strip-types lib/sanitize.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { handleOf, logoOrigin, prefixed, safeLink, safeLogo } from "./sanitize.ts";
+import { handleOf, logoOrigin, prefixed, safeLink, safeLogo, shortTicker } from "./sanitize.ts";
 import { siteLogoId } from "./site.ts";
 
 test("a logo the site stored is served from the current origin, whichever hostname the ledger recorded", () => {
@@ -44,4 +44,12 @@ test("a social link is stored as a full URL and shown back as its handle", () =>
   for (const [v, base] of [["litecoinmascot", "x.com"], ["https://t.me/lesterltc", "t.me"], ["https://twitter.com/a", "x.com"]]) {
     assert.equal(prefixed(handleOf(prefixed(v, base), base), base), prefixed(v, base), "a field saved untouched keeps its link");
   }
+});
+
+test("a ticker in a line of figures is whole up to twelve characters and cut past that", () => {
+  assert.equal(shortTicker("NOTUS"), "NOTUS");
+  assert.equal(shortTicker("TWELVECHARSX"), "TWELVECHARSX");
+  assert.equal(shortTicker("bnbxrpsolanatronhyperliquidzcashbchchainlink"), "bnbxrpsolan…");
+  assert.equal([...shortTicker("🐸".repeat(40))].length, 12, "counted in characters, an emoji not cut in half");
+  assert.equal(shortTicker("  PAD  "), "PAD");
 });

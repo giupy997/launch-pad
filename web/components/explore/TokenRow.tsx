@@ -14,7 +14,7 @@ export function TokenRow({ coin, usd, now }: { coin: Coin; usd: number | null; /
   return (
     <Link
       href={`/token/${t.address}`}
-      className="card card-hover grid grid-cols-[auto_1fr_auto] items-center gap-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1.6fr)_1fr_0.8fr_1fr_1.2fr_0.9fr]"
+      className="card card-hover grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1.6fr)_1fr_0.8fr_1fr_1.2fr_0.9fr]"
     >
       <TokenLogo uri={t.meta.logoURI} symbol={t.symbol} size={36} />
       <div className="min-w-0">

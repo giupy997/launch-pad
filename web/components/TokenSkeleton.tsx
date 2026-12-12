@@ -9,7 +9,7 @@
  *  what is under it starts below the screen and has nowhere to jump from. */
 export function TokenSkeleton() {
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_360px] animate-pulse">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_360px] animate-pulse">
       <div className="order-2 space-y-6 lg:order-1">
         <div className="flex gap-4">
           <div className="w-[72px] h-[72px] rounded-lg bg-zinc-900" />

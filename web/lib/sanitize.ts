@@ -64,3 +64,15 @@ export function handleOf(url: string, base: string): string {
   const m = url.trim().match(new RegExp(`^https?://(www\\.)?${base.replace(/\./g, "\\.")}/(.+)$`, "i"));
   return m ? m[2] : url.trim();
 }
+
+/** A coin's ticker as a line of figures prints it ("1.2M TICKER", "Approve
+ *  TICKER"): whole up to `max` characters, cut with an ellipsis past that.
+ *  The create form holds a ticker to a few characters, but the contract
+ *  holds it to nothing: a coin created straight on the pad carries what its
+ *  creator sent, and one of seventy characters, printed whole, ran out of
+ *  its card and over the next. Where the ticker is the heading itself it is
+ *  printed whole and cut by its line. */
+export function shortTicker(symbol: string, max = 12): string {
+  const chars = [...symbol.trim()];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : chars.join("");
+}

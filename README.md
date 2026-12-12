@@ -153,7 +153,12 @@ contracts ran before Base, and what the project was before the contracts:
     (200 coins): Liteforge's 1,496, read from the Base home on every visit,
     were nine megabytes of answers and a kept cache of 9.8 MB. The chain
     last chosen is wagmi's cookie, kept as the browser left it across the
-    creation of the config (`web/lib/config.ts`)
+    creation of the config (`web/lib/config.ts`). A coin's name and ticker
+    are its creator's and the contract sets them no length (the create form
+    does, a coin created straight on the pad has none): a card, a row and
+    the coin's header cut each to its line, the whole of it in the title,
+    and a line of figures prints the ticker's first twelve characters
+    (`shortTicker` in `web/lib/sanitize.ts`)
   - `/create`: token creation with logo (1:1) and social links, a searchable
     pair picker over all 64 quote assets (grouped Pre-IPO / ETFs & commodities
     / Stocks, with official logos) and the irrevocable fee-destination choice;
