@@ -260,6 +260,51 @@ says anything more, so that an addition is a reviewed change and never a surpris
 account that can push has two-factor authentication with an app since 2026-11-17. A change
 under `.claude/` is read as a change to the CI, by the owner and by the assistant alike.
 
+### What a creator sends past the form (2026-12-12)
+
+A coin on Base (`0xF1aB…7feD`) was created straight on the pad with a ticker of 83
+characters and a name of 84, where the create form takes ten and thirty-two: its card ran
+over the next one and, on a phone, the home and its own page scrolled sideways (fixed in
+82eea57). The check that followed asked what else a creator can send that the form would
+not, and what it does to the site, its routes, the points service and the watch. No
+contract changed since the 2026-11-13 review and none was read again here.
+
+**What is on the chains.** Every coin's name, ticker and metadata was read on 2026-12-12:
+102 coins on Base, 1,525 on Liteforge. No link with a scheme other than https (three
+Liteforge websites have none: one is a host name, which the site links as https, two are
+bare words, which it does not link), no markup, no control or direction character in any
+field, every inline logo a WebP or a PNG of 96, 128 or 256
+pixels a side. The one coin past the form's limits is the one above. Base's metadata
+weighs 0.69 MB in all, Liteforge's 4.8 MB.
+
+**What was checked and holds.** A creator's text reaches the page as text only: no
+`dangerouslySetInnerHTML` or other markup sink in `web/`. Links go through `safeLink`
+(http and https only), the livestream embeds YouTube and Twitch by an identifier the site
+rebuilds, other hosts' logos through `/api/img` (public https hosts, the address checked
+is the address fetched, no redirect, the type by the bytes). The points service never
+handles a coin's name; the watch prints one only inside a migration's operation, as plain
+text with no parse mode, where a long one is M-08's case. The live site sends its Content-Security-Policy,
+`frame-ancestors 'none'`, HSTS and `nosniff`; no secret, keystore or keyed node URL is in
+a tracked file; every GitHub Action is pinned to a commit and the token is read-only.
+CI's audit of the production dependencies on 82eea57: no High or Critical (one Moderate,
+`uuid` under MetaMask's SDK, known), 887 packages with verified signatures.
+
+| ID | Finding | Status |
+|---|---|---|
+| L-23 | Neither the pad nor the coin bounds a name, a ticker or a metadata field (`Launchpad._createToken`, `updateMetadata`, `LaunchToken`'s constructor): the limits are the create form's. Applies to the v12 pad on Base, the v11 pad on Liteforge and the repository. What bounds a coin is the gas of one transaction: on Base (16,777,216 a transaction) a name of 10 kB estimates at 8.2M gas, 0.00005 ETH, and a description of 24 kB is refused, so a coin carries some 21 kB at creation and as much again by `updateMetadata`, for cents. A hundred such coins put 4 MB in the list every visitor reads, for a few dollars | Site: the layout holds any length (82eea57) and the kept cache has a budget (89f33d5). Contracts: open, a length for each string in the next stack |
+| L-24 | An inline logo was shown whatever followed `data:image/`, and a proxied one whatever its size in pixels. An image is decoded whole, at 52 px or not: a one-bit PNG of 10,000 by 10,000 is a data URI of 16,326 characters, under the largest logo on the chains (19,743), and Chrome took two seconds on a desktop to decode it, 400 MB of pixels; the proxy's 2 MB hold thousands of megapixels. An inline SVG is drawn with every filter and reference in it. One coin, for cents, in every list it appears in | Fixed 2026-12-12: a logo is a PNG, JPEG, WebP or GIF by its bytes, of 2,048 pixels a side at most by its header (`imageSizeOf`, `logoSizeOk` in `web/lib/imageType.ts`; `inlineLogoOk` in `web/lib/sanitize.ts`; `/api/img`). All 865 inline logos on the two chains pass |
+| L-25 | A name or a ticker with a direction override (U+202E) or a zero-width character prints the text beside it backwards, or reads as another coin's: on a row, in the trade box, in a wallet's prompt. None on the chains today | Fixed 2026-12-12: `cleanLine` and `cleanText` in `web/lib/sanitize.ts` leave those characters out where a name, a ticker and a description enter the pages. An impersonation in plain letters is L-22, open |
+| L-26 | `cross-spawn` 7.0.6, under `eslint` in the development dependencies, has a Critical and two High advisories (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f): command injection on Windows. CI's gate reads the production dependencies and passes. Nothing here runs on Windows (CI and Netlify on Linux, the owner's machine a Mac) and the commands eslint spawns are its own | Open: an override to 7.1.1, as for `ws` (H-03) |
+
+Smaller: `/token/<address>` renders and caches a shell for any well-formed address, a
+coin or not, a function call each the first time; the description's line breaks are not
+kept on the page.
+
+Not covered here: the contracts (unchanged since the last review, whose findings M-07 to
+M-13 and L-08 to L-22 stand as listed), and the Notus Event's board before its prizes are
+paid (final on 2026-12-12 with 86 wallets, 16 tickets and eight wallets level at 520
+points: who funded which wallet has not been read).
+
 ## Dependency policy (`web/`)
 
 - `npm ci --ignore-scripts` everywhere: the lock is installed as it is and no

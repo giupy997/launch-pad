@@ -4,11 +4,12 @@
 // one (a script that got in cannot beacon the wallet key out through an
 // <img>), and visitors' browsers never call a logo's host themselves. Only
 // public https hosts, no redirects, raster images under 2 MB, as the
-// preview images already require; anything else is a 404 the <img> falls
-// back from. Cached at the edge for a day.
+// preview images already require, and of 2,048 pixels a side at most
+// (lib/imageType.ts); anything else is a 404 the <img> falls back from.
+// Cached at the edge for a day.
 import { NextResponse, type NextRequest } from "next/server";
 import { fetchPublicImage } from "@/lib/safeFetch";
-import { imageTypeOf } from "@/lib/imageType";
+import { imageTypeOf, logoSizeOk } from "@/lib/imageType";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,8 @@ export async function GET(req: NextRequest) {
   // the bytes say what the image is, whatever the host declared
   const type = imageTypeOf(found.bytes);
   if (!type) return notFound();
+  // nor one whose pixels are out of a logo's measure: two megabytes can decode to gigabytes
+  if (!logoSizeOk(found.bytes)) return notFound();
   return new NextResponse(new Blob([new Uint8Array(found.bytes)], { type }), {
     headers: {
       "content-type": type,

@@ -134,7 +134,7 @@ export function TokenHeader(p: TokenHeaderProps) {
         </Fact>
       </div>
 
-      {p.description && <p className="max-w-2xl text-sm leading-relaxed text-zinc-400">{p.description}</p>}
+      {p.description && <p className="max-w-2xl break-words text-sm leading-relaxed text-zinc-400">{p.description}</p>}
       {p.disclaimer && <p className="text-[11px] text-zinc-600">{p.disclaimer}</p>}
     </header>
   );

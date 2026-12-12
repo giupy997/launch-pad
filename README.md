@@ -158,7 +158,14 @@ contracts ran before Base, and what the project was before the contracts:
     does, a coin created straight on the pad has none): a card, a row and
     the coin's header cut each to its line, the whole of it in the title,
     and a line of figures prints the ticker's first twelve characters
-    (`shortTicker` in `web/lib/sanitize.ts`)
+    (`shortTicker` in `web/lib/sanitize.ts`); characters that are not seen
+    and turn the text's direction are left out of both (`cleanLine`), and a
+    description is printed as far as its first 600 characters. A logo is
+    shown when it is a PNG, a JPEG, a WebP or a GIF by its own bytes and
+    holds 2,048 pixels a side at most (`web/lib/imageType.ts`), inline in
+    the coin's metadata or fetched by the site's proxy (`/api/img`): an SVG
+    is not, nor an image of a hundred megapixels in a few kilobytes
+    (`SECURITY.md`, L-24)
   - `/create`: token creation with logo (1:1) and social links, a searchable
     pair picker over all 64 quote assets (grouped Pre-IPO / ETFs & commodities
     / Stocks, with official logos) and the irrevocable fee-destination choice;

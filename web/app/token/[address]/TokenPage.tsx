@@ -30,7 +30,7 @@ import { useNow } from "@/lib/useNow";
 import { PriceChart } from "@/components/PriceChart";
 import { TokenActivity } from "@/components/TokenActivity";
 import { useTrades, pricePoints, withEstimatedTimes } from "@/lib/events";
-import { safeLink, shortTicker } from "@/lib/sanitize";
+import { cleanLine, cleanText, safeLink, shortTicker } from "@/lib/sanitize";
 import { LiveStream } from "@/components/LiveStream";
 import { CreatorPanel } from "@/components/CreatorPanel";
 import { CashbackCard } from "@/components/CashbackCard";
@@ -140,8 +140,8 @@ export function TokenPage({ address }: { address: string }) {
     return <CoinElsewhere token={token} />;
   }
 
-  const name = nameR.status === "success" ? (nameR.result as string) : "?";
-  const symbol = symbolR.status === "success" ? (symbolR.result as string) : "?";
+  const name = nameR.status === "success" ? cleanLine(nameR.result as string) : "?";
+  const symbol = symbolR.status === "success" ? cleanLine(symbolR.result as string) : "?";
   // the ticker as a line of figures prints it; the header has it whole
   const ticker = shortTicker(symbol);
   const curve = parseCurve(curveR.result);
@@ -180,7 +180,7 @@ export function TokenPage({ address }: { address: string }) {
   ].filter((l): l is { label: string; href: string } => l.href !== null);
 
   return (
-    // columns sized by the page (minmax(0, …)), not by the longest word in them: a ticker of 84 letters made the page that wide
+    // columns sized by the page (minmax(0, …)), not by the longest word in them: a ticker of 83 letters made the page that wide
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="space-y-6 order-2 lg:order-1">
         {isHiddenToken(chain.id, token) && (
@@ -196,7 +196,7 @@ export function TokenPage({ address }: { address: string }) {
           name={name}
           symbol={symbol}
           logoURI={meta.logoURI}
-          description={meta.description || undefined}
+          description={cleanText(meta.description) || undefined}
           disclaimer={q.synthetic || isPreMarket ? PRE_IPO_DISCLAIMER : null}
           badges={{ official: isOfficialToken(chain.id, token), graduated: curve.graduated, preMarket: isPreMarket, rewards, live: !!meta.livestream, preIpoQuote: q.preIpo }}
           creator={curve.creator}

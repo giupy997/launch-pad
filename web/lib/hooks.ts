@@ -8,6 +8,7 @@ import { hashFn, readContractsQueryOptions } from "wagmi/query";
 import { launchpadAbi, launchTokenAbi, padAbiFor, type PadVersion } from "./abi";
 import { parseFeeConfig, paysRewards } from "./curve";
 import { listMeta } from "./persist";
+import { cleanLine } from "./sanitize";
 import { APP_CHAINS, DEFAULT_CHAIN, LAUNCHPAD_ADDRESS, PAD_VERSION, QUOTE_ASSETS, VISIBLE_CHAINS, config, isHiddenToken } from "./config";
 
 /** Any chain the app is wired for (the pages still special-case Robinhood's assets). */
@@ -467,8 +468,8 @@ export function useTokens(chainIdOverride?: number, opts: { warm?: boolean } = {
         if (name?.status !== "success" || symbol?.status !== "success" || curve?.status !== "success") continue;
         group.push({
           address: addrs[k],
-          name: name.result as string,
-          symbol: symbol.result as string,
+          name: cleanLine(name.result as string),
+          symbol: cleanLine(symbol.result as string),
           curve: parseCurve(curve.result),
           meta:
             meta?.status === "success"
