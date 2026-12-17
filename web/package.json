@@ -48,7 +48,8 @@
     "follow-redirects": "1.16.2",
     "zod": "4.6.7",
     "decode-uri-component": "0.5.1",
-    "hono": "4.13.17"
+    "hono": "4.13.17",
+    "cross-spawn": "7.1.1"
   },
   "packageManager": "npm@11.21.1"
 }
